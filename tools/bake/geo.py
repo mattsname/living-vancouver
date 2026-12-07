@@ -6,6 +6,15 @@ M_LAT = 111132.954 - 559.822 * math.cos(2 * _p) + 1.175 * math.cos(4 * _p)
 M_LON = 111412.84 * math.cos(_p) - 93.5 * math.cos(3 * _p) + 0.118 * math.cos(5 * _p)
 S, W, N, E = 49.17, -123.28, 49.35, -123.00
 TILE = 1000
+# How much of the frame to bake. The frame itself never changes, so widening the area
+# only adds tiles: baked tiles, saved views and the height grid all stay valid.
+AREAS = {'phase1': (49.265, -123.17, 49.318, -123.09),   # downtown, the West End, Stanley Park, north False Creek
+         'all': (S, W, N, E)}
+def area_box(name):
+    s, w, n, e = AREAS[name if name in AREAS else 'all']
+    import shapely
+    (x0, n0), (x1, n1) = (fwd(w, s), fwd(e, n))
+    return shapely.box(float(x0), float(n0), float(x1), float(n1))
 def fwd(lon, lat): return (np.asarray(lon) - LON0) * M_LON, (np.asarray(lat) - LAT0) * M_LAT
 def inv(x, n): return np.asarray(x) / M_LON + LON0, np.asarray(n) / M_LAT + LAT0
 def to_local(geom):
