@@ -5,6 +5,6 @@ osmium>=4
 mapbox_earcut>=1
 pillow
 requests
-rasterio
+rasterio<1.5   # 1.5 ships no macOS x86_64 wheel and building it needs GDAL
 scipy
-DracoPy
+laspy[lazrs]>=2.5

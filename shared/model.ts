@@ -168,7 +168,7 @@ export interface Delta {
 }
 
 /** Greater Boston: everything we ingest is clipped to this unless it is sky or sea context. */
-export const BOUNDS = { south: 42.15, west: -71.34, north: 42.58, east: -70.74 } as const;
-export const CENTER = { lat: 42.3554, lon: -71.0605 } as const;
+export const BOUNDS = { south: 49.17, west: -123.28, north: 49.35, east: -123.00 } as const;
+export const CENTER = { lat: 49.2827, lon: -123.1207 } as const;
 export const inBounds = (lat: number, lon: number, pad = 0) =>
   lat >= BOUNDS.south - pad && lat <= BOUNDS.north + pad && lon >= BOUNDS.west - pad && lon <= BOUNDS.east + pad;

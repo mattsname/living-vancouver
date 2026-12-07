@@ -1,10 +1,10 @@
 """Local metric frame shared with shared/geo.ts. x = east, n = north, metres from CENTER."""
 import math, numpy as np
-LAT0, LON0 = 42.3554, -71.0605
+LAT0, LON0 = 49.2827, -123.1207
 _p = math.radians(LAT0)
 M_LAT = 111132.954 - 559.822 * math.cos(2 * _p) + 1.175 * math.cos(4 * _p)
 M_LON = 111412.84 * math.cos(_p) - 93.5 * math.cos(3 * _p) + 0.118 * math.cos(5 * _p)
-S, W, N, E = 42.15, -71.34, 42.58, -70.74
+S, W, N, E = 49.17, -123.28, 49.35, -123.00
 TILE = 1000
 def fwd(lon, lat): return (np.asarray(lon) - LON0) * M_LON, (np.asarray(lat) - LAT0) * M_LAT
 def inv(x, n): return np.asarray(x) / M_LON + LON0, np.asarray(n) / M_LAT + LAT0
