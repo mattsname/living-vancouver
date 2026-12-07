@@ -8,10 +8,10 @@ S, W, N, E = 49.17, -123.28, 49.35, -123.00
 TILE = 1000
 # How much of the frame to bake. The frame itself never changes, so widening the area
 # only adds tiles: baked tiles, saved views and the height grid all stay valid.
-AREAS = {'phase1': (49.265, -123.17, 49.318, -123.09),   # downtown, the West End, Stanley Park, north False Creek
-         'all': (S, W, N, E)}
+AREA_BOXES = {'phase1': (49.265, -123.17, 49.318, -123.09),   # downtown, the West End, Stanley Park, north False Creek
+              'all': (S, W, N, E)}
 def area_box(name):
-    s, w, n, e = AREAS[name if name in AREAS else 'all']
+    s, w, n, e = AREA_BOXES[name if name in AREA_BOXES else 'all']
     import shapely
     (x0, n0), (x1, n1) = (fwd(w, s), fwd(e, n))
     return shapely.box(float(x0), float(n0), float(x1), float(n1))

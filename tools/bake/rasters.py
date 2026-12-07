@@ -1,4 +1,8 @@
-"""Mosaic USGS rasters into the local frame: hag2.npy (uint16 dm, 2 m), dtm10.npy (float32 m, 10 m), height.npy (grid nodes)."""
+"""Mosaic the per-tile LiDAR rasters into the local frame.
+
+hag2.npy (uint16 dm, 2 m), chm2.npy (uint16 dm, 2 m, canopy), dtm10.npy (float32 m, 10 m).
+Source GeoTIFFs come from lidar_rasters.py in EPSG:26910 and are reprojected on the way in.
+"""
 import sys, glob, numpy as np, rasterio, time
 from rasterio.warp import reproject, Resampling, transform_bounds
 from rasterio.transform import Affine
@@ -39,4 +43,9 @@ def puth(d, s, b):
     cur = d[s]; new = (np.clip(np.where(v, b, 0), 0, 6000) * 10).astype('u2'); d[s] = np.where(v & (cur == 65535), new, cur)
 mosaic(src + '/*hag*.tif', 2, hag, puth, Resampling.nearest)
 hag.flush()
-print('hag', hag.shape, (hag[::10, ::10] != 65535).mean(), time.time() - t)
+print('hag', hag.shape, (hag[::10, ::10] != 65535).mean(), time.time() - t, flush=True)
+chm = np.lib.format.open_memmap(out + '/chm2.npy', mode='w+', dtype='u2', shape=(h, w)); chm[:] = 65535
+mosaic(src + '/*chm*.tif', 2, chm, puth, Resampling.nearest)
+chm.flush()
+c = chm[::10, ::10]
+print('chm', chm.shape, (c != 65535).mean(), 'canopy over 2 m:', ((c != 65535) & (c > 20)).mean(), time.time() - t)
