@@ -45,3 +45,11 @@ Amtrak, MLB and NHL exist but stay off until an operator confirms permission.
 
 Living Boston is an independent experiment, not affiliated with or endorsed by the MBTA, the City of Boston or any data provider.
 Names and marks belong to their owners.
+
+## Vancouver
+
+- **City of Vancouver** — LiDAR 2022, street lighting poles, local area boundaries.
+  [Open Government Licence – Vancouver](https://opendata.vancouver.ca/pages/licence/). Attribution required; contains
+  information licensed under the Open Government Licence – Vancouver.
+- **OpenStreetMap contributors** — British Columbia extract via Geofabrik. ODbL 1.0, attribution required.
+- **Overture Maps Foundation** — buildings and water. ODbL 1.0 and CDLA Permissive 2.0 by source.

@@ -1,82 +1,13 @@
 [
  {
-  "id": "boston-3d-model",
-  "name": "Boston 3D Buildings (Existing)",
-  "provider": "City of Boston Planning Department",
-  "category": "Geodata",
-  "docs": "https://data.boston.gov/dataset/boston-3d-buildings-existing",
-  "endpoint": "https://tiles.arcgis.com/tiles/sFnw0xNflSi8J0uh/arcgis/rest/services/Bos3d_Existing_MP/SceneServer",
-  "dataType": "I3S 1.10 scene layer, Draco meshes",
-  "coverage": "City of Boston",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "As needed; last Sept 2026",
-  "observedLatency": null,
-  "license": "PDDL (public domain)",
-  "class": "static",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "827 leaf nodes, 34.5 M vertices decoded; 116,173 models (115.6k buildings, 122 bridges) after de-duplication"
-  },
-  "limitations": "Retaining walls omitted. A few models are stacked twice upstream. Layer dated September 2026."
- },
- {
-  "id": "boston-roofprints",
-  "name": "Boston Buildings with Roof Breaks",
-  "provider": "City of Boston Planning Department",
-  "category": "Geodata",
-  "docs": "https://data.boston.gov/dataset/boston-buildings-with-roof-breaks",
-  "endpoint": "https://gis.bostonplans.org/hosting/rest/services/Boston_Building_Roofprints/FeatureServer",
-  "dataType": "Roof polygons with elevations",
-  "coverage": "City of Boston",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Occasional",
-  "observedLatency": null,
-  "license": "PDDL",
-  "class": "static",
-  "status": "verified",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "Service metadata 200; layer 0 returned 404. GeoJSON/SHP download exists"
-  },
-  "limitations": "Superseded by the 3D model for this project"
- },
- {
-  "id": "bpda-tile-downloads",
-  "name": "BPDA 3D tile downloads",
-  "provider": "City of Boston Planning Department",
-  "category": "Geodata",
-  "docs": "https://www.bostonplans.org/3d-data-maps/3d-smart-model/3d-data-download",
-  "endpoint": "https://maps.bostonplans.org/3d/Bos3d_CityWide_Data/Bos3d_TileGrid.zip",
-  "dataType": "Per-tile 3D model archives (Box)",
-  "coverage": "City of Boston",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Occasional",
-  "observedLatency": null,
-  "license": "Open per Planning Department",
-  "class": "static",
-  "status": "verified",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "Page 200; tile grid zip 200 (3.8 MB)"
-  },
-  "limitations": "Same content as the scene layer, which is easier to automate"
- },
- {
   "id": "osm-geofabrik",
-  "name": "OpenStreetMap (Geofabrik Massachusetts extract)",
+  "name": "OpenStreetMap (Geofabrik British Columbia extract)",
   "provider": "OpenStreetMap contributors / Geofabrik",
   "category": "Geodata",
-  "docs": "https://download.geofabrik.de/north-america/us/massachusetts.html",
-  "endpoint": "https://download.geofabrik.de/north-america/us/massachusetts-latest.osm.pbf",
+  "docs": "https://download.geofabrik.de/north-america/canada/british-columbia.html",
+  "endpoint": "https://download.geofabrik.de/north-america/canada/british-columbia-latest.osm.pbf",
   "dataType": "Streets, rail, land use, water, places, POIs",
-  "coverage": "Greater Boston",
+  "coverage": "British Columbia, clipped to the Vancouver frame",
   "auth": "None",
   "pricing": "Free",
   "rateLimit": "None published",
@@ -86,8 +17,8 @@
   "class": "static",
   "status": "baked",
   "tested": {
-   "at": "2026-11-30",
-   "result": "312 MB in under 3 min; parsed with pyosmium"
+   "at": "2026-12-07",
+   "result": "1.25 GB parsed with pyosmium in 17.5 min: 121,611 roads, 23,540 land use areas, 5,016 named buildings, 1,010 rail ways"
   },
   "limitations": "Sidewalk widths and lane counts are inferred where untagged"
  },
@@ -97,22 +28,22 @@
   "provider": "Overture Maps Foundation",
   "category": "Geodata",
   "docs": "https://docs.overturemaps.org/guides/buildings/",
-  "endpoint": "s3://overturemaps-us-west-2/release/2026-11-18.0/theme=buildings/",
-  "dataType": "Building footprints",
-  "coverage": "Greater Boston",
+  "endpoint": "s3://overturemaps-us-west-2/release/2026-11-18.0/theme=buildings/type=building/*",
+  "dataType": "Footprints, some heights and floor counts",
+  "coverage": "Vancouver frame",
   "auth": "None",
   "pricing": "Free",
   "rateLimit": "None published",
   "updateFrequency": "Monthly",
   "observedLatency": null,
-  "license": "ODbL 1.0",
+  "license": "ODbL 1.0 and CDLA Permissive 2.0 by source",
   "class": "static",
   "status": "baked",
   "tested": {
-   "at": "2026-11-30",
-   "result": "815,808 footprints; only 2.3% carry a height, so LiDAR supplies it"
+   "at": "2026-12-07",
+   "result": "248,391 footprints, 160,523 with a height; 16,174 come from the City of Vancouver and every one of those carries a height"
   },
-  "limitations": "Heights where untagged come from LiDAR or an estimate"
+  "limitations": "Every building in the scene is one of these footprints raised to a LiDAR height; there is no official 3D model for Vancouver as there is for Boston"
  },
  {
   "id": "overture-water",
@@ -120,68 +51,45 @@
   "provider": "Overture Maps Foundation",
   "category": "Geodata",
   "docs": "https://docs.overturemaps.org/guides/base/",
-  "endpoint": "s3://overturemaps-us-west-2/release/2026-11-18.0/theme=base/type=water/",
-  "dataType": "Ocean and inland water polygons",
-  "coverage": "Greater Boston",
+  "endpoint": "s3://overturemaps-us-west-2/release/2026-11-18.0/theme=base/type=water/*",
+  "dataType": "Water polygons",
+  "coverage": "Vancouver frame",
   "auth": "None",
   "pricing": "Free",
   "rateLimit": "None published",
   "updateFrequency": "Monthly",
   "observedLatency": null,
-  "license": "ODbL 1.0",
+  "license": "ODbL 1.0 and CDLA Permissive 2.0 by source",
   "class": "static",
   "status": "baked",
   "tested": {
-   "at": "2026-11-30",
-   "result": "5 ocean polygons and 2,600+ inland read"
+   "at": "2026-12-07",
+   "result": "2 ocean polygons covering 31.8% of the frame, plus 57 rivers and 164 ponds; drives the coastline and the distance-to-land field"
   },
-  "limitations": "Inland water in use comes from OSM directly"
+  "limitations": "Coal Harbour and False Creek are detected as tidal by their connection to the ocean, not from a tag"
  },
  {
-  "id": "usgs-3dep-hag",
-  "name": "USGS 3DEP LiDAR height above ground, 2 m",
-  "provider": "USGS via Microsoft Planetary Computer",
+  "id": "cov-lidar-2022",
+  "name": "City of Vancouver LiDAR 2022",
+  "provider": "City of Vancouver",
   "category": "Geodata",
-  "docs": "https://planetarycomputer.microsoft.com/dataset/3dep-lidar-hag",
-  "endpoint": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
-  "dataType": "Height rasters (COG)",
-  "coverage": "Greater Boston inside Route 128 and the coast",
+  "docs": "https://opendata.vancouver.ca/explore/dataset/lidar-2022/information/",
+  "endpoint": "https://webtransfer.vancouver.ca/opendata/2022LiDAR/{tile}.zip",
+  "dataType": "Classified point cloud (LAS 1.4), 49 points per square metre",
+  "coverage": "City of Vancouver and the UBC Endowment Lands, 134 square kilometres in 181 tiles of 1 km",
   "auth": "None",
   "pricing": "Free",
   "rateLimit": "None published",
-  "updateFrequency": "Static",
+  "updateFrequency": "Static, flown 7 and 9 September 2022",
   "observedLatency": null,
-  "license": "Public domain",
+  "license": "Open Government Licence - Vancouver",
   "class": "historical",
   "status": "baked",
   "tested": {
-   "at": "2026-11-30",
-   "result": "36 tiles read; supplies building heights, tree canopy positions and bridge deck heights"
+   "at": "2026-12-07",
+   "result": "38 tiles for Phase 1, rendered to ground, height-above-ground and canopy rasters; a 1.8 GB tile becomes 1.2 MB of raster in 9 s"
   },
-  "limitations": "Flown 2013-14: newer buildings and trees are missing or outdated outside Boston and Cambridge"
- },
- {
-  "id": "usgs-3dep-dtm",
-  "name": "USGS 3DEP LiDAR ground elevation",
-  "provider": "USGS via Microsoft Planetary Computer",
-  "category": "Geodata",
-  "docs": "https://planetarycomputer.microsoft.com/dataset/3dep-lidar-dtm-native",
-  "endpoint": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
-  "dataType": "Ground elevation rasters",
-  "coverage": "Greater Boston inside Route 128 and the coast",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Static",
-  "observedLatency": null,
-  "license": "Public domain",
-  "class": "historical",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "36 tiles read"
-  },
-  "limitations": "Resampled to 31 m nodes and lightly smoothed"
+  "limitations": "The portal documents its own class list (5 water, 6 buildings, 7 other, 8 noise) but the files are classified to ASPRS, where 5 is high vegetation and water is 9; the download host is behind Cloudflare and refuses scripted requests"
  },
  {
   "id": "terrarium",
@@ -190,159 +98,67 @@
   "category": "Geodata",
   "docs": "https://registry.opendata.aws/terrain-tiles/",
   "endpoint": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
-  "dataType": "Elevation tiles",
-  "coverage": "Outer suburbs",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Occasional",
-  "observedLatency": null,
-  "license": "Open, attribution required",
-  "class": "static",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "z13 read; mean difference from LiDAR 0.95 m where both exist"
-  },
-  "limitations": "Coarser; used only where LiDAR has gaps"
- },
- {
-  "id": "cambridge-buildings",
-  "name": "Cambridge buildings with heights",
-  "provider": "City of Cambridge GIS",
-  "category": "Geodata",
-  "docs": "https://github.com/cambridgegis/cambridgegis_data",
-  "endpoint": "https://raw.githubusercontent.com/cambridgegis/cambridgegis_data/main/Basemap/Buildings/BASEMAP_Buildings.geojson",
-  "dataType": "Footprints with roof height",
-  "coverage": "Cambridge",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Annual",
-  "observedLatency": null,
-  "license": "Open data, attribution",
-  "class": "static",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "18,235 footprints read"
-  },
-  "limitations": "Heights joined to Overture footprints by location"
- },
- {
-  "id": "boston-streetlights",
-  "name": "Streetlight locations",
-  "provider": "City of Boston",
-  "category": "Geodata",
-  "docs": "https://data.boston.gov/dataset/streetlight-locations",
-  "endpoint": "https://data.boston.gov/dataset/52b0fdad-4037-460c-9c92-290f5774ab2b/resource/c2fcc1e3-c38f-44ad-a0cf-e5ea2a6585b5/download/streetlight-locations.csv",
-  "dataType": "Point locations",
-  "coverage": "City of Boston",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Occasional",
-  "observedLatency": null,
-  "license": "PDDL",
-  "class": "static",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "74,065 lamps read"
-  },
-  "limitations": "Outside Boston, lamp light is drawn along roads and is representative"
- },
- {
-  "id": "boston-neighborhoods",
-  "name": "Neighborhood boundaries",
-  "provider": "City of Boston Planning Department",
-  "category": "Geodata",
-  "docs": "https://data.boston.gov/dataset/bpda-neighborhood-boundaries",
-  "endpoint": "https://data.boston.gov/dataset/bf1a7b50-4c72-4637-b0fa-11d632e3aff1/resource/e5849875-a6f6-4c9c-9d8a-5048b0fbd03e/download/boston_neighborhood_boundaries.geojson",
-  "dataType": "Polygons",
-  "coverage": "City of Boston",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Occasional",
-  "observedLatency": null,
-  "license": "PDDL",
-  "class": "static",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "Read"
-  },
-  "limitations": "Planning boundaries; residents may draw them differently"
- },
- {
-  "id": "mbta-gtfs",
-  "name": "MBTA GTFS (static)",
-  "provider": "MBTA",
-  "category": "Geodata",
-  "docs": "https://github.com/mbta/gtfs-documentation",
-  "endpoint": "https://cdn.mbta.com/MBTA_GTFS.zip",
-  "dataType": "Route shapes",
-  "coverage": "MBTA service area",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Weekly",
-  "observedLatency": null,
-  "license": "MassDOT developers license agreement",
-  "class": "static",
-  "status": "baked",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "146 bus routes read"
-  },
-  "limitations": "Baked; re-run tools/bake/shapes.py after service changes"
- },
- {
-  "id": "bprd-trees",
-  "name": "Boston park and street trees",
-  "provider": "Boston Parks and Recreation",
-  "category": "Geodata",
-  "docs": "https://data.boston.gov/dataset/bprd-trees",
-  "endpoint": "https://data.boston.gov/dataset/e4c76e72-dcf1-40a0-b426-97c52214a9fe/resource/995cd80f-2489-41bf-b16b-113dba4f2797/download/bprd_trees.csv",
-  "dataType": "Tree points with species",
-  "coverage": "City of Boston",
-  "auth": "None",
-  "pricing": "Free",
-  "rateLimit": "None published",
-  "updateFrequency": "Occasional",
-  "observedLatency": null,
-  "license": "PDDL",
-  "class": "static",
-  "status": "verified",
-  "tested": {
-   "at": "2026-11-30",
-   "result": "Catalog verified; not downloaded"
-  },
-  "limitations": "Candidate: real species for street trees"
- },
- {
-  "id": "openfreemap",
-  "name": "OpenFreeMap vector tiles",
-  "provider": "OpenFreeMap",
-  "category": "Geodata",
-  "docs": "https://openfreemap.org/",
-  "endpoint": "https://tiles.openfreemap.org/planet",
-  "dataType": "Vector tiles",
+  "dataType": "Elevation raster",
   "coverage": "World",
   "auth": "None",
   "pricing": "Free",
   "rateLimit": "None published",
+  "updateFrequency": "Static",
+  "observedLatency": null,
+  "license": "Mixed open sources, attribution required",
+  "class": "static",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-07",
+   "result": "fills the ground outside the LiDAR footprint; where the two overlap they agree to 2.6 m on average"
+  },
+  "limitations": "Coarse next to LiDAR, so the North Shore mountains and everything beyond the city line are smoother than they are"
+ },
+ {
+  "id": "cov-streetlights",
+  "name": "Street lighting poles",
+  "provider": "City of Vancouver",
+  "category": "Geodata",
+  "docs": "https://opendata.vancouver.ca/explore/dataset/street-lighting-poles/information/",
+  "endpoint": "https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/street-lighting-poles/exports/csv",
+  "dataType": "Point locations",
+  "coverage": "City of Vancouver",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published",
   "updateFrequency": "Occasional",
   "observedLatency": null,
-  "license": "ODbL",
+  "license": "Open Government Licence - Vancouver",
   "class": "static",
-  "status": "rejected",
+  "status": "baked",
   "tested": {
-   "at": "2026-11-30",
-   "result": "TileJSON 200 in 85 ms"
+   "at": "2026-12-07",
+   "result": "58,039 poles read"
   },
-  "limitations": "Not needed: the city is baked from source data"
+  "limitations": "Outside the city line, lamp light is drawn along roads and is representative"
+ },
+ {
+  "id": "cov-local-areas",
+  "name": "Local area boundaries",
+  "provider": "City of Vancouver",
+  "category": "Geodata",
+  "docs": "https://opendata.vancouver.ca/explore/dataset/local-area-boundary/information/",
+  "endpoint": "https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/local-area-boundary/exports/geojson",
+  "dataType": "Polygons",
+  "coverage": "City of Vancouver",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published",
+  "updateFrequency": "Occasional",
+  "observedLatency": null,
+  "license": "Open Government Licence - Vancouver",
+  "class": "static",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-07",
+   "result": "22 local areas read; names the neighbourhoods and steers the representative facade material"
+  },
+  "limitations": "Coarser than Boston's neighbourhoods, and Stanley Park is not a local area, so it has no name of its own here"
  },
  {
   "id": "microsoft-buildings",
@@ -358,36 +174,36 @@
   "rateLimit": "None published",
   "updateFrequency": "Occasional",
   "observedLatency": null,
-  "license": "ODbL",
+  "license": "ODbL 1.0",
   "class": "static",
   "status": "baked",
   "tested": {
-   "at": "2026-11-30",
-   "result": "Present inside Overture (11,153 local footprints)"
+   "at": "2026-12-07",
+   "result": "reaches the scene inside Overture, which carries 18,671 of these in the frame"
   },
-  "limitations": "Used through Overture"
+  "limitations": "Machine-traced, so the outlines are looser than the City's or OpenStreetMap's"
  },
  {
-  "id": "usgs-lidar-2021",
-  "name": "USGS LiDAR MA Central Eastern 2021",
-  "provider": "USGS",
+  "id": "openfreemap",
+  "name": "OpenFreeMap vector tiles",
+  "provider": "OpenFreeMap",
   "category": "Geodata",
-  "docs": "https://registry.opendata.aws/usgs-lidar/",
-  "endpoint": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/MA_CentralEastern_1_2021/",
-  "dataType": "Point cloud (EPT)",
-  "coverage": "Eastern Massachusetts",
+  "docs": "https://openfreemap.org/",
+  "endpoint": "https://tiles.openfreemap.org/planet",
+  "dataType": "Vector tiles",
+  "coverage": "World",
   "auth": "None",
   "pricing": "Free",
   "rateLimit": "None published",
   "updateFrequency": "Occasional",
   "observedLatency": null,
-  "license": "Public domain",
-  "class": "historical",
+  "license": "ODbL 1.0",
+  "class": "static",
   "status": "verified",
   "tested": {
    "at": "2026-11-30",
-   "result": "Bucket prefixes list 200"
+   "result": "reviewed as an alternative basemap; the baked tiles are used instead"
   },
-  "limitations": "Best upgrade available for suburban heights and trees; needs a point-cloud step"
+  "limitations": "Would need a tessellator in the client, which is why the city is baked"
  }
 ]
