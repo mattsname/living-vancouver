@@ -45,9 +45,10 @@ def catalogue():
 
 def wanted():
     s, w, n, e = AREAS[AREA if AREA in AREAS else 'all']
-    # a tile is in if its published footprint meets the area, with a tile of slack so the
-    # rasters cover every cell the bake reads, including bilinear lookups at the edges
-    box = shapely.box(w, s, e, n).buffer(0.013)
+    # a tile is in if its published footprint meets the area, with enough slack to cover
+    # bilinear lookups at the edges. The grid is 1 km, so anything under ~600 m of margin
+    # selects the same 38 tiles for phase1; past that each step costs whole tiles of download.
+    box = shapely.box(w, s, e, n).buffer(0.004)
     out = []
     for r in catalogue():
         if ONLY and r['name'] not in ONLY:
