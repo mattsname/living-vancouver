@@ -8,8 +8,13 @@ before the next starts. The rasters in lidar/ras are the cache; re-running costs
   fetch_lidar.py .geo/lidar phase1            every tile the area touches
   fetch_lidar.py .geo/lidar phase1 490000_5459000 ...   only these
 
-  LIDAR_KEEP=1   keep the unzipped LAS (one tile is ~1.5 GB)
-  LIDAR_MAX=n    stop after n tiles
+  LIDAR_KEEP=1      keep the unzipped LAS (one tile is ~1.5 GB)
+  LIDAR_MAX=n       stop after n tiles
+  LIDAR_SRC=dir     take tiles already downloaded there instead of fetching them
+  LIDAR_CONSUME=1   with LIDAR_SRC, delete each source zip once its rasters are written
+
+The city's own host sits behind Cloudflare and refuses scripted downloads, so in practice the
+zips arrive through a browser and LIDAR_SRC points at the download folder.
 
 Open Government Licence - Vancouver.
 """
@@ -59,39 +64,58 @@ def fetch(url, path):
     return os.path.getsize(path)
 
 
+def local(name):
+    """A tile already on disk: in the work directory, or wherever LIDAR_SRC points."""
+    for d in (OUT, os.environ.get('LIDAR_SRC') or ''):
+        for ext in ('.zip', '.las', '.laz'):
+            p = os.path.join(os.path.expanduser(d), name + ext)
+            if d and os.path.exists(p) and os.path.getsize(p) > 1 << 20:
+                return p
+    return None
+
+
 def main():
     tiles = wanted()
     cap = int(os.environ.get('LIDAR_MAX') or 0)
     if cap:
         tiles = tiles[:cap]
     print(f'{AREA}: {len(tiles)} LiDAR tiles', flush=True)
-    done = n = 0
+    done = n = 0; missing = []
     for name, url in tiles:
         if os.path.exists(f'{RAS}/{name}_hag.tif') and os.path.exists(f'{RAS}/{name}_chm.tif'):
             done += 1
             continue
+        src = local(name)
+        if src is None and os.environ.get('LIDAR_SRC'):
+            missing.append(name)
+            continue
         n += 1
-        zp, las = f'{OUT}/{name}.zip', None
+        zp, las, mine = src or f'{OUT}/{name}.zip', None, src is None
         t0 = time.time()
         try:
-            mb = fetch(url, zp) / 1e6 if not os.path.exists(zp) else os.path.getsize(zp) / 1e6
-            with zipfile.ZipFile(zp) as z:
-                src = [m for m in z.namelist() if m.lower().endswith(('.las', '.laz'))]
-                if not src:
-                    print(f'  {name}: no LAS in the zip, skipped', flush=True)
-                    continue
-                las = z.extract(src[0], OUT)
+            mb = (fetch(url, zp) if mine else os.path.getsize(zp)) / 1e6
             got = time.time() - t0
-            r = lidar_rasters.rasterize(las, RAS)
-            print(f'  {name}: {mb:7.0f} MB zip, {r["points"]:>11,} pts, ground {r["ground"]:.0%} '
+            if zp.lower().endswith('.zip'):
+                with zipfile.ZipFile(zp) as z:
+                    inner = [m for m in z.namelist() if m.lower().endswith(('.las', '.laz'))]
+                    if not inner:
+                        print(f'  {name}: no LAS inside the zip, skipped', flush=True)
+                        continue
+                    las = z.extract(inner[0], OUT)
+            r = lidar_rasters.rasterize(las or zp, RAS)
+            print(f'  {name}: {mb:7.0f} MB, {r["points"]:>11,} pts, ground {r["ground"]:.0%} '
                   f'surface {r["surface"]:.0%} canopy {r["canopy"]:.0%} tallest {r["zmax"]:5.1f} m '
-                  f'[{got:.0f}s down, {r["secs"]:.0f}s render]', flush=True)
+                  f'[{got:.0f}s read, {r["secs"]:.0f}s render]', flush=True)
         finally:
-            if las and os.path.exists(las) and not os.environ.get('LIDAR_KEEP'):
+            keep = os.environ.get('LIDAR_KEEP')
+            if las and os.path.exists(las) and not keep:
                 os.remove(las)
-            if os.path.exists(zp) and not os.environ.get('LIDAR_KEEP'):
+            # only ever delete a download of our own, or a source we were told to consume
+            if os.path.exists(zp) and not keep and (mine or os.environ.get('LIDAR_CONSUME')):
                 os.remove(zp)
     print(f'rasters in {RAS}: {n} rendered, {done} already there', flush=True)
+    if missing:
+        print(f'{len(missing)} not in LIDAR_SRC yet:\n  ' + '\n  '.join(missing), flush=True)
 
 
 if __name__ == '__main__':

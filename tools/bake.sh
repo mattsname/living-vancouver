@@ -12,7 +12,13 @@ fi
 PY=$G/venv/bin/python
 # python.org builds on macOS carry no CA bundle; urllib and requests both need one
 SSL_CERT_FILE=$("$PY" -c 'import certifi;print(certifi.where())'); export SSL_CERT_FILE
-get() { [ -s "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"; }
+# resume rather than restart, and judge "already here" by the full size: a download cut short
+# leaves a non-empty file, and a truncated PBF fails much later with an unexplained EOF
+get() {
+  n=$(curl -fsSLI "$1" | awk 'tolower($1)=="content-length:"{v=$2} END{printf "%d", v}')
+  [ -s "$2" ] && [ "$n" -gt 0 ] && [ "$(wc -c <"$2" | tr -d ' ')" = "$n" ] && return 0
+  curl -fL --retry 5 --retry-all-errors --retry-delay 2 -C - -o "$2" "$1"
+}
 OD=https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets
 get https://download.geofabrik.de/north-america/canada/british-columbia/british-columbia-latest.osm.pbf "$G/osm/bc.osm.pbf"
 get "$OD/local-area-boundary/exports/geojson" "$G/misc/hoods.geojson"
