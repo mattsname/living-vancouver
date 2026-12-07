@@ -65,7 +65,7 @@ export interface CityEvent {
   /** omitted when the event is area-wide */
   lat?: number;
   lon?: number;
-  /** human place, e.g. "Fenway Park" or "Dorchester" */
+  /** human place, e.g. "BC Place" or "Strathcona" */
   place?: string;
   /** published / reported time (epoch ms) */
   t: number;
@@ -167,7 +167,7 @@ export interface Delta {
   health?: SourceHealth[];
 }
 
-/** Greater Boston: everything we ingest is clipped to this unless it is sky or sea context. */
+/** Greater Vancouver: everything we ingest is clipped to this unless it is sky or sea context. */
 export const BOUNDS = { south: 49.17, west: -123.28, north: 49.35, east: -123.00 } as const;
 export const CENTER = { lat: 49.2827, lon: -123.1207 } as const;
 export const inBounds = (lat: number, lon: number, pad = 0) =>

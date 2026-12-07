@@ -59,9 +59,18 @@ def wanted():
     return sorted(out)
 
 
+class Blocked(Exception):
+    pass
+
+
 def fetch(url, path):
-    with urllib.request.urlopen(url, timeout=1800) as r, open(path, 'wb') as f:
-        shutil.copyfileobj(r, f, 1 << 20)
+    try:
+        with urllib.request.urlopen(url, timeout=1800) as r, open(path, 'wb') as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):
+            raise Blocked(url) from e
+        raise
     return os.path.getsize(path)
 
 
@@ -94,7 +103,17 @@ def main():
         zp, las, mine = src or f'{OUT}/{name}.zip', None, src is None
         t0 = time.time()
         try:
-            mb = (fetch(url, zp) if mine else os.path.getsize(zp)) / 1e6
+            try:
+                mb = (fetch(url, zp) if mine else os.path.getsize(zp)) / 1e6
+            except Blocked:
+                raise SystemExit(
+                    f'\n{url}\nwas refused: the city serves the LiDAR from behind Cloudflare, which turns away\n'
+                    'scripted requests. The data is open, the host just will not hand it to a script.\n\n'
+                    'Fetch the tiles in a browser instead, then point this at them:\n'
+                    f'  LIDAR_SRC=~/Downloads sh tools/bake.sh\n\n'
+                    f'{len(tiles) - done} still needed, starting with:\n  ' +
+                    '\n  '.join(f'https://webtransfer.vancouver.ca/opendata/2022LiDAR/{t}.zip'
+                                for t, _ in tiles[:6]) + ('\n  ...' if len(tiles) > 6 else ''))
             got = time.time() - t0
             if zp.lower().endswith('.zip'):
                 with zipfile.ZipFile(zp) as z:

@@ -24,7 +24,7 @@ get https://download.geofabrik.de/north-america/canada/british-columbia/british-
 get "$OD/local-area-boundary/exports/geojson" "$G/misc/hoods.geojson"
 get "$OD/street-lighting-poles/exports/csv?delimiter=%2C" "$G/misc/streetlights.csv"
 [ -s "$G/overture/water.parquet" ] || "$PY" tools/bake/fetch_overture.py "$G/overture"
-"$PY" tools/bake/fetch_lidar.py "$G/lidar" "$AREA"
+"$PY" tools/bake/fetch_lidar.py "$G/lidar" "$AREA"   # LIDAR_SRC=~/Downloads if the host turns the script away
 [ -s "$G/osm/layers.pkl" ] || "$PY" tools/bake/osm_extract.py "$G/osm/bc.osm.pbf" "$G/osm/layers.pkl"
 [ -s "$G/ras/dtm10f.npy" ] || { "$PY" tools/bake/rasters.py "$G/lidar/ras" "$G/ras"; "$PY" tools/bake/fill_dtm.py "$G/ras"; }
 "$PY" tools/bake/bake.py "$G" "$OUT" "$AREA"
