@@ -21,7 +21,7 @@ describe('registry', async () => {
 });
 
 describe('sky', () => {
-  it('puts the sun where the almanac says', () => { const rise = sunMoon(Date.parse('2026-11-30T06:54:00-05:00')).sun.alt, set = sunMoon(Date.parse('2026-11-30T16:13:00-05:00')).sun.alt; expect(Math.abs(rise + 0.8)).toBeLessThan(1); expect(Math.abs(set + 0.8)).toBeLessThan(1); const noon = sunMoon(Date.parse('2026-06-21T12:46:00-04:00')).sun; expect(noon.alt).toBeCloseTo(71.1, 0); expect(noon.az).toBeGreaterThan(176); expect(noon.az).toBeLessThan(184); });
+  it('puts the sun where the almanac says', () => { const rise = sunMoon(Date.parse('2026-11-30T07:46:00-08:00')).sun.alt, set = sunMoon(Date.parse('2026-11-30T16:17:00-08:00')).sun.alt; expect(Math.abs(rise + 0.8)).toBeLessThan(1); expect(Math.abs(set + 0.8)).toBeLessThan(1); const noon = sunMoon(Date.parse('2026-06-21T13:14:00-07:00')).sun; expect(noon.alt).toBeCloseTo(64.2, 0); expect(noon.az).toBeGreaterThan(176); expect(noon.az).toBeLessThan(184); });
   it('knows the moon phase', () => { expect(sunMoon(Date.parse('2026-11-24T14:54:00Z')).illum).toBeGreaterThan(0.98); expect(sunMoon(Date.parse('2026-12-09T00:52:00Z')).illum).toBeLessThan(0.03); });
   it('turns the leaves in October and drops them by December', () => { expect(phenology(Date.UTC(2026, 6, 1)).leaf).toBe(1); expect(phenology(Date.UTC(2026, 9, 20)).autumn).toBeGreaterThan(0.8); expect(phenology(Date.UTC(2026, 11, 5)).leaf).toBeLessThan(0.05); });
 });
@@ -37,9 +37,9 @@ const city = ROOT + 'web/public/city';
 describe.skipIf(!existsSync(city + '/meta.json'))('baked city', () => {
   const meta = existsSync(city + '/meta.json') ? JSON.parse(readFileSync(city + '/meta.json', 'utf8')) : null;
   it('lists only tiles that exist', () => { for (const k of ['g', 'b', 'm', 't', 'f', 'l']) { const have = new Set(readdirSync(`${city}/${k}`)); expect(meta.tiles[k].filter(([x, y]: number[]) => !have.has(`${x}_${y}.bin.gz`))).toEqual([]); } });
-  it('has sane downtown buildings with real names', () => { const b = gunzipSync(readFileSync(city + '/b/0_0.bin.gz')), n = b.readUInt32LE(4), head = JSON.parse(b.subarray(8, 8 + n).toString()); expect(b.subarray(0, 4).toString()).toBe('LBT2'); expect(head.names).toContain('Old State House'); expect(head.s.info[1] / 7).toBeGreaterThan(200); });
+  it('has sane downtown buildings with real names', () => { const b = gunzipSync(readFileSync(city + '/b/0_0.bin.gz')), n = b.readUInt32LE(4), head = JSON.parse(b.subarray(8, 8 + n).toString()); expect(b.subarray(0, 4).toString()).toBe('LBT2'); expect(head.names).toContain('Marine Building'); expect(head.s.info[1] / 7).toBeGreaterThan(200); });
   it('decodes tiles into geometry inside their own bounds', () => { const z = gunzipSync(readFileSync(city + '/b/0_0.bin.gz')), { s } = decodeTile(z.buffer.slice(z.byteOffset, z.byteOffset + z.byteLength) as ArrayBuffer); let far = 0; for (let i = 0; i < s.p.length; i += 4) far = Math.max(far, Math.abs(s.p[i] / 16)); expect(far).toBeGreaterThan(450); expect(far).toBeLessThan(1200); expect(Math.max(...Array.from(s.i.subarray(0, 3000) as Uint16Array))).toBeLessThan(s.p.length / 4); });
-  it('puts Beacon Hill above the Back Bay', () => { const z = gunzipSync(readFileSync(city + '/height.bin.gz')), h = decodeHeight(z.buffer.slice(z.byteOffset, z.byteOffset + z.byteLength) as ArrayBuffer, meta.gw, meta.gh), at = (lat: number, lon: number) => h[Math.round((-toZ(lat) - meta.gn0) / meta.cell) * meta.gw + Math.round((toX(lon) - meta.gx0) / meta.cell)] / 16; expect(at(42.3588, -71.0638)).toBeGreaterThan(18); expect(at(42.3505, -71.0810)).toBeLessThan(10); });
+  it('puts Prospect Point above Coal Harbour', () => { const z = gunzipSync(readFileSync(city + '/height.bin.gz')), h = decodeHeight(z.buffer.slice(z.byteOffset, z.byteOffset + z.byteLength) as ArrayBuffer, meta.gw, meta.gh), at = (lat: number, lon: number) => h[Math.round((-toZ(lat) - meta.gn0) / meta.cell) * meta.gw + Math.round((toX(lon) - meta.gx0) / meta.cell)] / 16; expect(at(49.3125, -123.1425)).toBeGreaterThan(40); expect(at(49.2906, -123.1230)).toBeLessThan(6); });
 });
 
 describe('intelligence', () => {
