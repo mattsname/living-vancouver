@@ -603,7 +603,10 @@ def run(job):
 if __name__ == '__main__':
     jobs = []
     rng = [(tx, ty) for tx in range(TX0, TX1 + 1) for ty in range(TY0, TY1 + 1)]
-    if ONLY == 'core': rng = [(x, y) for x, y in rng if -4 <= x <= 5 and -4 <= y <= 4]
+    # ground and far tiles test LIMIT themselves; building tiles do not, so cut the job list
+    # here and every kind of tile covers the same ground
+    if ONLY in AREA_BOXES: rng = [(x, y) for x, y in rng if box(x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE).intersects(LIMIT)]
+    elif ONLY == 'core': rng = [(x, y) for x, y in rng if -4 <= x <= 5 and -4 <= y <= 4]
     jobs += [('b', *t) for t in rng] + [('g', *t) for t in rng]
     fr = sorted({(math.floor(x / 4), math.floor(y / 4)) for x, y in rng}); jobs += [('f', *t) for t in fr]
     jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (4 if j[0] == 'f' else 1))
