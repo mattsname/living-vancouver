@@ -19,7 +19,7 @@ zips arrive through a browser and LIDAR_SRC points at the download folder.
 Open Government Licence - Vancouver.
 """
 import sys, os, json, time, zipfile, urllib.request, urllib.parse, shutil
-import shapely
+import shapely, laspy
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import AREA_BOXES
 import lidar_rasters
@@ -74,12 +74,28 @@ def fetch(url, path):
     return os.path.getsize(path)
 
 
+def whole(path):
+    """A LAS left half-written by an interrupted run still carries a readable header, so it
+    looks like a tile and then fails deep in the point loop. Judge it by the length its own
+    header implies. A zip carries its own integrity check and a LAZ is compressed, so neither
+    can be measured this way and both are taken at face value."""
+    if not path.lower().endswith('.las'):
+        return True
+    try:
+        with laspy.open(path) as f:
+            h = f.header
+            want = h.offset_to_point_data + h.point_count * h.point_format.size
+    except Exception:
+        return False   # too short or too mangled to even read a header
+    return os.path.getsize(path) >= want
+
+
 def local(name):
     """A tile already on disk: in the work directory, or wherever LIDAR_SRC points."""
     for d in (OUT, os.environ.get('LIDAR_SRC') or ''):
         for ext in ('.zip', '.las', '.laz'):
             p = os.path.join(os.path.expanduser(d), name + ext)
-            if d and os.path.exists(p) and os.path.getsize(p) > 1 << 20:
+            if d and os.path.exists(p) and os.path.getsize(p) > 1 << 20 and whole(p):
                 return p
     return None
 
