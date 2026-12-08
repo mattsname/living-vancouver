@@ -203,7 +203,7 @@ const server = createServer({ keepAliveTimeout: 65000, headersTimeout: 15000, re
 server.maxConnections = +(process.env.MAX_CONNECTIONS ?? 2000); server.on('clientError', (_e, sock) => { if (sock.writable) sock.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n'); });
 // own the port before polling: a second copy must never query every source twice
 server.on('error', (e) => { console.error('cannot serve:', e); process.exit(1); });
-server.listen(PORT, HOST, () => { console.log(`Living Boston server on http://localhost:${PORT}`); startPolling(); });
+server.listen(PORT, HOST, () => { console.log(`Living Vancouver server on http://localhost:${PORT}`); startPolling(); });
 
 process.on('unhandledRejection', (e) => console.error('unhandled', e));
 let faults = 0; setInterval(() => { faults = 0; }, 60000).unref();

@@ -1,9 +1,9 @@
 {
-  "name": "living-boston",
+  "name": "living-vancouver",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A living, real-time miniature of Greater Boston.",
+  "description": "A living, real-time miniature of Vancouver.",
   "engines": {
     "node": ">=20"
   },
