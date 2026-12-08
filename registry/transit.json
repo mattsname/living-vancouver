@@ -559,5 +559,30 @@
    "result": "HTTP 200; services for ridership, headways and OTP listed"
   },
   "limitations": "Historical aggregates."
+ },
+ {
+  "id": "translink-vehicles",
+  "name": "TransLink live vehicles",
+  "provider": "TransLink",
+  "category": "transit",
+  "docs": "https://developer.translink.ca",
+  "endpoint": "https://gtfsapi.translink.ca/v3/gtfsposition",
+  "dataType": "GTFS-realtime VehiclePositions protobuf; route names and colours from the static GTFS",
+  "coverage": "Metro Vancouver bus fleet. SkyTrain, SeaBus, West Coast Express and HandyDART publish no positions: verified zero vehicles and zero trip updates for all six non-bus routes.",
+  "auth": "required key",
+  "pricing": "free",
+  "rateLimit": "not published in response headers; the feed itself refreshes every 30 s",
+  "updateFrequency": "30 s",
+  "observedLatency": "newest position 15-20 s old",
+  "license": "TransLink Open API Terms of Use; attribution to TransLink",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "HTTP 200, 823 vehicles, 411 inside the city bounds, 181 routes"
+  },
+  "limitations": "Buses only. A SkyTrain train cannot be shown from this feed at all; it would have to be run from the timetable.",
+  "adapter": "translink-vehicles",
+  "activation": "TRANSLINK_API_KEY"
  }
 ]
