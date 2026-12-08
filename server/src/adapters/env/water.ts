@@ -86,7 +86,9 @@ const currents = defineAdapter({
   },
 });
 
-const SEA_BOX = { south: 41.6, north: 43.15, west: -71.1, east: -69.8 };
+// The Strait of Georgia and the approaches. Canada's own buoys (Halibut Bank, Sentry
+// Shoal, Howe Sound) are carried on NDBC alongside the American ones.
+const SEA_BOX = { south: 48.7, north: 49.9, west: -124.9, east: -122.6 };
 const mm = (v: string | undefined) => (v === undefined || v === 'MM' ? undefined : +v);
 
 const ndbc = defineAdapter({

@@ -1,5 +1,5 @@
 import { defineAdapter, ts, distM, plain, xmlAll, xmlText, bearing } from '../../core/adapter.ts';
-import { CENTER, type CityEvent, type Entity } from '../../../../shared/model.ts';
+import { BOUNDS, CENTER, type CityEvent, type Entity } from '../../../../shared/model.ts';
 import { readings } from '../env/_readings.ts';
 
 const quakes = defineAdapter({
@@ -61,7 +61,7 @@ const seismographs = defineAdapter({
   id: 'seismographs',
   intervalMs: 24 * 3600e3,
   async poll(ctx) {
-    const txt = await ctx.text(`https://service.iris.edu/fdsnws/station/1/query?minlatitude=42.15&maxlatitude=42.58&minlongitude=-71.34&maxlongitude=-70.74&level=station&format=text&endafter=${new Date().toISOString().slice(0, 10)}`);
+    const txt = await ctx.text(`https://service.iris.edu/fdsnws/station/1/query?minlatitude=${BOUNDS.south}&maxlatitude=${BOUNDS.north}&minlongitude=${BOUNDS.west}&maxlongitude=${BOUNDS.east}&level=station&format=text&endafter=${new Date().toISOString().slice(0, 10)}`);
     const out = new Map<string, Entity>();
     for (const l of txt.split('\n').slice(1)) {
       const [net, sta, la, lo, el, name] = l.split('|'); if (!sta || net === 'SY') continue;

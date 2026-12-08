@@ -1,12 +1,12 @@
 import { defineAdapter, ts, plain, redact, xmlAll } from '../../core/adapter.ts';
-import { inBounds, type CityEvent, type Entity } from '../../../../shared/model.ts';
+import { BOUNDS, CENTER, inBounds, type CityEvent, type Entity } from '../../../../shared/model.ts';
 
 /** RIPE Atlas: how many of the volunteers' measurement probes around Boston are online. Counts only; hosts are private people. */
 const atlas = defineAdapter({
   id: 'ripe-atlas',
   intervalMs: 10 * 60e3,
   async poll(ctx) {
-    const q = 'https://atlas.ripe.net/api/v2/probes/?latitude__gte=42.15&latitude__lte=42.58&longitude__gte=-71.34&longitude__lte=-70.74&page_size=200&fields=id,asn_v4,is_anchor,status_since';
+    const q = `https://atlas.ripe.net/api/v2/probes/?latitude__gte=${BOUNDS.south}&latitude__lte=${BOUNDS.north}&longitude__gte=${BOUNDS.west}&longitude__lte=${BOUNDS.east}&page_size=200&fields=id,asn_v4,is_anchor,status_since`;
     const [on, off] = [await ctx.json(q + '&status=1'), await ctx.json(q + '&status=2')], now = Date.now();
     const dropped = (off.results ?? []).filter((p: any) => now - p.status_since * 1000 < 3600e3), asn = new Map<number, number>(); for (const p of on.results) if (p.asn_v4) asn.set(p.asn_v4, (asn.get(p.asn_v4) ?? 0) + 1);
     ctx.env('internet', { probesOnline: on.count, droppedLastHour: dropped.length, networks: asn.size, anchors: on.results.filter((p: any) => p.is_anchor).length }, now);
@@ -85,7 +85,7 @@ const cityWeb = defineAdapter({
   id: 'osm-changesets',
   intervalMs: 10 * 60e3,
   async poll(ctx) {
-    const x = await ctx.text('https://api.openstreetmap.org/api/0.6/changesets?bbox=-71.34,42.15,-70.74,42.58&closed=true'), ev: CityEvent[] = [];
+    const x = await ctx.text(`https://api.openstreetmap.org/api/0.6/changesets?bbox=${BOUNDS.west},${BOUNDS.south},${BOUNDS.east},${BOUNDS.north}&closed=true`), ev: CityEvent[] = [];
     for (const c of xmlAll(x, 'changeset')) {
       const a = c.attrs, t = ts(a.closed_at), s = +a.min_lat, n = +a.max_lat, w = +a.min_lon, e = +a.max_lon; if (!t || Date.now() - t > 12 * 36e5 || !(n - s < 0.06 && e - w < 0.08) || !inBounds((s + n) / 2, (w + e) / 2)) continue;
       const note = redact(plain(xmlAll(c.inner, 'tag').find((g) => g.attrs.k === 'comment')?.attrs.v, 120)), k = +a.changes_count;
@@ -106,7 +106,12 @@ const wiki = defineAdapter({
   intervalMs: 60e3,
   staleAfterMs: 60 * 60e3,
   async poll(ctx) {
-    const API = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2&maxlag=5&', CENTERS = ['42.3554|-71.0605', '42.375|-71.12', '42.30|-71.08', '42.42|-71.05'];
+    const API = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2&maxlag=5&', mid = (a: number, b: number) => (a + b) / 2,
+      // four quadrants of the frame at 7 km each, which covers it with overlap
+      CENTERS = [
+        `${mid(BOUNDS.south, CENTER.lat)}|${mid(BOUNDS.west, CENTER.lon)}`, `${mid(BOUNDS.south, CENTER.lat)}|${mid(BOUNDS.east, CENTER.lon)}`,
+        `${mid(BOUNDS.north, CENTER.lat)}|${mid(BOUNDS.west, CENTER.lon)}`, `${mid(BOUNDS.north, CENTER.lat)}|${mid(BOUNDS.east, CENTER.lon)}`,
+      ];
     const pages = ctx.cacheGet<Record<string, { title: string; lat: number; lon: number }>>('pages') ?? {}, done = ctx.cacheGet<number>('centers') ?? 0;
     if (done < CENTERS.length) {
       const d = await ctx.json(`${API}action=query&list=geosearch&gscoord=${encodeURIComponent(CENTERS[done])}&gsradius=7000&gslimit=500`); if (d.error) throw new Error('Wikipedia: ' + d.error.code);

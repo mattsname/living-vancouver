@@ -153,30 +153,15 @@ const air = defineAdapter({
   id: 'air-quality',
   intervalMs: 20 * 60e3,
   async poll(ctx) {
-    const d = await ctx.json(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${CENTER.lat}&longitude=${CENTER.lon}&timeformat=unixtime&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,carbon_monoxide,aerosol_optical_depth,dust,uv_index,uv_index_clear_sky&hourly=uv_index&forecast_days=1&timezone=America%2FNew_York`);
+    const d = await ctx.json(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${CENTER.lat}&longitude=${CENTER.lon}&timeformat=unixtime&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,carbon_monoxide,aerosol_optical_depth,dust,uv_index,uv_index_clear_sky&hourly=uv_index&forecast_days=1&timezone=auto`);
     const c = d.current, cat = (a: number) => ['Good', 'Moderate', 'Unhealthy for sensitive groups', 'Unhealthy', 'Very unhealthy', 'Hazardous'][a <= 50 ? 0 : a <= 100 ? 1 : a <= 150 ? 2 : a <= 200 ? 3 : a <= 300 ? 4 : 5];
-    let stations: { name: string; pollutant: string; aqi: number; category: string; t: number }[] = [], source = 'CAMS model via Open-Meteo', basis: 'observed' | 'estimated' = 'estimated', t = c.time * 1000;
-    // AirNow's public hourly file: keyless, but a national file, so once an hour is plenty.
-    let rows = ctx.cacheGet<typeof stations>('airnow');
-    if (!rows) {
-      try {
-        rows = [];
-        const txt = await ctx.text('https://s3-us-west-1.amazonaws.com/files.airnowtech.org/airnow/today/reportingarea.dat', { timeoutMs: 40000 });
-        for (const l of txt.split('\n')) {
-          const f = l.split('|'); if (f[8] !== 'MA' || f[7] !== 'Boston Metro' || f[5] !== 'O') continue;
-          const m = /(\d+)\/(\d+)\/(\d+)/.exec(f[1]), u = m && bostonTime(`20${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')} ${f[2]}`);
-          if (u && +f[12] >= 0) rows.push({ name: 'Boston Metro', pollutant: f[11], aqi: +f[12], category: f[13], t: u });
-        }
-        ctx.cacheSet('airnow', rows, 55 * 60e3);
-      } catch (e: any) { ctx.log('AirNow file unavailable: ' + e.message); rows = []; }
-    }
-    stations = rows.filter((x) => Date.now() - x.t < 4 * 3600e3);
-    let aqi = c.us_aqi, pm25Aqi: number | undefined, category = cat(aqi);
-    if (stations.length) {
-      const top = stations.reduce((m, x) => (x.aqi > m.aqi ? x : m));
-      aqi = top.aqi; category = top.category; pm25Aqi = stations.find((x) => x.pollutant === 'PM2.5')?.aqi; source = 'EPA AirNow (Boston Metro), with CAMS model concentrations via Open-Meteo'; basis = 'observed'; t = top.t;
-    }
-    ctx.env('air', clean({ aqi, category, pm25: c.pm2_5, pm10: c.pm10, ozone: c.ozone, no2: c.nitrogen_dioxide, pm25Aqi, dust: c.dust, aod: c.aerosol_optical_depth, unit: 'µg/m³', stations, sources: [source] }), t, basis);
+    // This used to take EPA AirNow's observed reading for Boston Metro and let it overrule the
+    // model, which over Vancouver meant showing an air quality measured four thousand km away.
+    // AirNow is the United States only. Canada's own index is the AQHI from Environment Canada,
+    // on a different scale (1-10+, not 0-500), so it is a conversion rather than a swap and has
+    // not been done: until it is, this is the CAMS model, and says estimated.
+    const aqi = c.us_aqi, category = cat(aqi), source = 'CAMS model via Open-Meteo';
+    ctx.env('air', clean({ aqi, category, pm25: c.pm2_5, pm10: c.pm10, ozone: c.ozone, no2: c.nitrogen_dioxide, dust: c.dust, aod: c.aerosol_optical_depth, unit: 'µg/m³', sources: [source] }), c.time * 1000, 'estimated');
     const max = Math.max(...(d.hourly?.uv_index ?? []).filter((v: any) => v != null));
     ctx.env('uv', clean({ uv: c.uv_index, clearSky: c.uv_index_clear_sky, maxToday: Number.isFinite(max) ? max : undefined, source: 'CAMS model via Open-Meteo' }), c.time * 1000, 'estimated');
   },

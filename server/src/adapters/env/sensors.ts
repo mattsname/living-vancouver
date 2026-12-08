@@ -1,5 +1,5 @@
 import { defineAdapter, ts, csv, bostonTime, bostonDate, MPS_PER_KNOT, plain } from '../../core/adapter.ts';
-import { inBounds, type Entity } from '../../../../shared/model.ts';
+import { BOUNDS, CENTER, inBounds, type Entity} from '../../../../shared/model.ts';
 import { readings } from './_readings.ts';
 
 const f2c = (f: number | null | undefined) => (f == null ? undefined : (f - 32) / 1.8);
@@ -8,7 +8,7 @@ const asos = defineAdapter({
   id: 'asos',
   intervalMs: 10 * 60e3,
   async poll(ctx) {
-    const d = await ctx.json('https://aviationweather.gov/api/data/metar?bbox=42.15,-71.34,42.60,-70.70&format=json'), out: Entity[] = [];
+    const d = await ctx.json(`https://aviationweather.gov/api/data/metar?bbox=${BOUNDS.south - 0.5},${BOUNDS.west - 0.9},${BOUNDS.north + 0.5},${BOUNDS.east + 0.9}&format=json`), out: Entity[] = [];
     for (const m of d ?? []) {
       const t = ts(m.obsTime); if (!t || Date.now() - t > 3 * 3600e3) continue;
       const base = (m.clouds ?? []).find((c: any) => /BKN|OVC|VV/.test(c.cover))?.base, vis = /^[\d.]+/.exec(String(m.visib ?? ''))?.[0];
@@ -64,7 +64,7 @@ const sensorCommunity = defineAdapter({
   id: 'sensor-community',
   intervalMs: 5 * 60e3,
   async poll(ctx) {
-    const d = await ctx.json<any[]>('https://data.sensor.community/airrohr/v1/filter/area=42.365,-71.04,35', { timeoutMs: 30000 });
+    const d = await ctx.json<any[]>(`https://data.sensor.community/airrohr/v1/filter/area=${CENTER.lat},${CENTER.lon},35`, { timeoutMs: 30000 });
     const NAME: Record<string, [string, string, number]> = { P1: ['PM10', 'µg/m³', 1], P2: ['PM2.5', 'µg/m³', 1], temperature: ['Temperature', '°C', 1], humidity: ['Humidity', '%', 1], pressure_at_sealevel: ['Pressure', 'hPa', 0.01], noise_LAeq: ['Noise', 'dB(A)', 1] };
     const by = new Map<string, { lat: number; lon: number; t: number; rows: Map<string, [string, number, string]> }>();
     for (const s of d.sort((a, b) => (a.timestamp < b.timestamp ? -1 : 1))) {

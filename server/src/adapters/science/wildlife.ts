@@ -1,5 +1,5 @@
 import { defineAdapter, ts, plain, bostonDate, bostonTime } from '../../core/adapter.ts';
-import { inBounds, type CityEvent, type Entity } from '../../../../shared/model.ts';
+import { BOUNDS, CENTER, inBounds, type CityEvent, type Entity } from '../../../../shared/model.ts';
 
 const ICON: Record<string, string> = { Aves: 'Bird', Mammalia: 'Mammal', Reptilia: 'Reptile', Amphibia: 'Amphibian', Actinopterygii: 'Fish', Insecta: 'Insect', Arachnida: 'Spider', Mollusca: 'Mollusk', Plantae: 'Plant', Fungi: 'Fungus', Animalia: 'Animal', Chromista: 'Seaweed', Protozoa: 'Slime mold' };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -13,7 +13,7 @@ const inat = defineAdapter({
   intervalMs: 15 * 60e3,
   async poll(ctx) {
     const now = Date.now(), fields = '(id:!t,quality_grade:!t,time_observed_at:!t,location:!t,obscured:!t,uri:!t,taxon:(name:!t,preferred_common_name:!t,iconic_taxon_name:!t,threatened:!t),photos:(url:!t,license_code:!t))';
-    const base = `https://api.inaturalist.org/v2/observations?nelat=42.58&nelng=-70.74&swlat=42.15&swlng=-71.34&d1=${bostonDate(now - 2 * 864e5)}&order_by=created_at&order=desc&captive=false&geo=true&without_taxon_id=43584&quality_grade=research,needs_id&per_page=200&fields=${fields}`;
+    const base = `https://api.inaturalist.org/v2/observations?nelat=${BOUNDS.north}&nelng=${BOUNDS.east}&swlat=${BOUNDS.south}&swlng=${BOUNDS.west}&d1=${bostonDate(now - 2 * 864e5)}&order_by=created_at&order=desc&captive=false&geo=true&without_taxon_id=43584&quality_grade=research,needs_id&per_page=200&fields=${fields}`;
     // animals first: they are what moves through the city
     const [a, b] = [await ctx.json(base + '&iconic_taxa=Aves,Mammalia,Reptilia,Amphibia,Actinopterygii,Mollusca,Animalia,Insecta,Arachnida', { timeoutMs: 40000 }), await ctx.json(base.replace('per_page=200', 'per_page=80') + '&iconic_taxa=Plantae,Fungi,Chromista,Protozoa', { timeoutMs: 40000 })];
     const out: Entity[] = [];
@@ -36,7 +36,7 @@ const ebird = defineAdapter({
   intervalMs: 30 * 60e3,
   requires: ['EBIRD_API_KEY'],
   async poll(ctx) {
-    const headers = { 'x-ebirdapitoken': ctx.secret('EBIRD_API_KEY')! }, q = 'lat=42.365&lng=-71.04&dist=30&back=2&maxResults=400';
+    const headers = { 'x-ebirdapitoken': ctx.secret('EBIRD_API_KEY')! }, q = `lat=${CENTER.lat}&lng=${CENTER.lon}&dist=30&back=2&maxResults=400`;
     const [recent, notable] = [await ctx.json<any[]>(`https://api.ebird.org/v2/data/obs/geo/recent?${q}&hotspot=true`, { headers }), await ctx.json<any[]>(`https://api.ebird.org/v2/data/obs/geo/recent/notable?${q}&hotspot=true&detail=simple`, { headers })];
     const rare = new Set(notable.map((o) => o.speciesCode)), seen = new Set<string>(), out: Entity[] = [], ev: CityEvent[] = [];
     for (const o of [...notable, ...recent]) {
