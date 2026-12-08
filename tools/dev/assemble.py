@@ -16,8 +16,8 @@ for i in range(1, n):
     f.append(f"[{cur}][s{i}]xfade=transition=fade:duration={X}:offset={T - X:.3f}[x{i}]"); cur = f'x{i}'; T += M[i]['s'] - X
 f.append(f"[{cur}]fade=in:st=0:d=0.8,fade=out:st={T - 1.2:.2f}:d=1.2,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p[out]"); print('length', round(T, 1))
 run = lambda *a: subprocess.run([FF, '-y', '-loglevel', 'error', *a], check=True)
-run(*inp, '-filter_complex', ';'.join(f), '-map', '[out]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-maxrate', '20M', '-bufsize', '40M', *TAG, '-profile:v', 'high', '-movflags', '+faststart', '-r', '60', 'release/media/living-boston-1080p60.mp4')
-run('-i', 'release/media/living-boston-1080p60.mp4', '-vf', 'scale=1280:720:flags=lanczos,fps=30', '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', *TAG, '-movflags', '+faststart', 'release/media/living-boston-720p30.mp4')
+run(*inp, '-filter_complex', ';'.join(f), '-map', '[out]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-maxrate', '20M', '-bufsize', '40M', *TAG, '-profile:v', 'high', '-movflags', '+faststart', '-r', '60', 'release/media/living-vancouver-1080p60.mp4')
+run('-i', 'release/media/living-vancouver-1080p60.mp4', '-vf', 'scale=1280:720:flags=lanczos,fps=30', '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', *TAG, '-movflags', '+faststart', 'release/media/living-vancouver-720p30.mp4')
 if '--web' not in sys.argv: sys.exit(0)
 # quiet loop for browsers that cannot run the city: opening and dusk, no captions
 idx = {s['n']: s for s in M}; a, b = idx['open']['s'], idx['night']['s']

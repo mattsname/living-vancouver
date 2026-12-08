@@ -2,7 +2,7 @@
 # Deploy or update from your machine:  deploy/push.sh user@server [tunnel|caddy|none]
 # Sends the committed code, sends the city if the server lacks this version, builds, restarts, checks health.
 set -e
-cd "$(dirname "$0")/.."; H=$1; P=${2:-tunnel}; D=${DIR:-/opt/living-boston}; [ -n "$H" ] || { sed -n '2,3p' "$0"; exit 1; }
+cd "$(dirname "$0")/.."; H=$1; P=${2:-tunnel}; D=${DIR:-/opt/living-vancouver}; [ -n "$H" ] || { sed -n '2,3p' "$0"; exit 1; }
 . deploy/city.env; PROFILE=$([ "$P" = none ] || echo "--profile $P")
 [ -z "$(git status --porcelain)" ] || echo "note: uncommitted changes are not deployed"
 git archive HEAD | ssh "$H" "mkdir -p $D && tar -xf - -C $D"
