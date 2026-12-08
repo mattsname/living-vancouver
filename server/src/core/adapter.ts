@@ -79,7 +79,7 @@ export function ts(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-/** Epoch ms for a wall-clock time in America/New_York ("2026-11-30 19:05" / "2026-11-30T19:05:00"). */
+/** Epoch ms for a wall-clock time in America/Vancouver ("2026-11-30 19:05" / "2026-11-30T19:05:00"). */
 export function bostonTime(s: string): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(s.trim());
   if (!m) return undefined;
@@ -89,7 +89,7 @@ export function bostonTime(s: string): number | undefined {
   return guess;
 }
 const fmt = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+  timeZone: 'America/Vancouver', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 export function bostonOffsetMs(t: number): number {

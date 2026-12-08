@@ -15,7 +15,7 @@ export const soda = <T = Record<string, any>>(ctx: AdapterContext, host: string,
   ctx.json<T[]>(`https://${host}/resource/${id}.json?` + new URLSearchParams(Object.entries(q).map(([k, v]) => ['$' + k, String(v)])), { timeoutMs: 40000 });
 
 /** YYYY-MM-DD wall-clock day in Boston, offset by `days`. */
-export const dayStr = (days = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() + days * DAY));
+export const dayStr = (days = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver' }).format(new Date(Date.now() + days * DAY));
 /** Naive local timestamp (any suffix such as "+00" or "Z" is ignored because the publisher mislabels it). */
 export const local = (s: unknown) => s ? bostonTime(String(s).slice(0, 19)) : undefined;
 /** ~100 m */
@@ -27,7 +27,7 @@ export const money = (n: number) => n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 
 export const street = (a: unknown) => plain(String(a ?? '').split(',')[0].replace(/^[\d\s/&-]+[A-Z]?\s+/, ''), 60);
 export const top = (c: Map<string, number>, n = 4) => [...c].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ${v}`).join(', ');
 export const add = (c: Map<string, number>, k: string, n = 1) => c.set(k, (c.get(k) ?? 0) + n);
-export const shortDay = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }).format(t);
+export const shortDay = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Vancouver', month: 'short', day: 'numeric' }).format(t);
 
 /** Inverse of EPSG:2249 (NAD83 Massachusetts Mainland, US survey feet): the gpsx/gpsy columns on city licences. */
 export function fromStatePlane(xft: number, yft: number): { lat: number; lon: number } | undefined {

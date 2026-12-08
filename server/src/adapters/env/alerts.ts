@@ -35,7 +35,7 @@ const alerts = defineAdapter({
   },
 });
 const sentence = (s: string) => s[0] + s.slice(1).toLowerCase();
-const clock = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(t);
+const clock = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Vancouver', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(t);
 
 /** NWS local storm reports: snow totals, wind damage, flooding seen by spotters. */
 const lsr = defineAdapter({

@@ -3,7 +3,7 @@ import type { EventKind } from '../../../../shared/model.ts';
 import { emit, guess, type Raw } from './_events.ts';
 
 const H = 3600e3;
-const day = (d = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() + d * 86400e3));
+const day = (d = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver' }).format(new Date(Date.now() + d * 86400e3));
 
 // ---- Localist (documented public API) ------------------------------------------------------
 const localist = ([

@@ -12,9 +12,9 @@ const ent = (id: string, o: Partial<Entity> = {}): Entity => ({ id, kind: 'bus',
 const evt = (id: string, o: Partial<CityEvent> = {}): CityEvent => ({ id, kind: '311', source: 's', title: id, t: 1, severity: 0, basis: 'observed', props: {}, ...o });
 
 describe('helpers', () => {
-  it('parses times in Boston across DST', () => {
-    expect(bostonTime('2026-11-30 19:05')).toBe(Date.parse('2026-11-30T19:05:00-05:00'));
-    expect(bostonTime('2026-07-04T21:30:00')).toBe(Date.parse('2026-07-04T21:30:00-04:00'));
+  it('parses times in Vancouver across DST', () => {
+    expect(bostonTime('2026-11-30 19:05')).toBe(Date.parse('2026-11-30T19:05:00-08:00'));
+    expect(bostonTime('2026-07-04T21:30:00')).toBe(Date.parse('2026-07-04T21:30:00-07:00'));
     expect(ts(1796069521)).toBe(1796069521000); expect(ts('nope')).toBeUndefined();
   });
   it('reads CSV with quotes, commas and newlines', () => expect(csv('a,b\r\n"x, ""y""","1\n2"\n')).toEqual([{ a: 'x, "y"', b: '1\n2' }]));

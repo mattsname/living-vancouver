@@ -6,8 +6,8 @@ import { altaz, crossing, elongation, moon, moonEcl, planet, PLANETS, separation
 const { lat: LAT, lon: LON } = CENTER, R1 = (v: number) => Math.round(v * 10) / 10;
 const COMPASS = ['north', 'north-northeast', 'northeast', 'east-northeast', 'east', 'east-southeast', 'southeast', 'south-southeast', 'south', 'south-southwest', 'southwest', 'west-southwest', 'west', 'west-northwest', 'northwest', 'north-northwest'];
 const dir = (az: number) => COMPASS[Math.round((az % 360) / 22.5) % 16];
-const clock = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(t);
-const day = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' }).format(t);
+const clock = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Vancouver', hour: 'numeric', minute: '2-digit' }).format(t);
+const day = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Vancouver', weekday: 'short', month: 'short', day: 'numeric' }).format(t);
 const sunEl = (t: number) => look(sunVec(t), t, LAT, LON).el;
 
 const FAMOUS: Record<number, string> = { 25544: 'International Space Station', 48274: 'Tiangong space station', 20580: 'Hubble Space Telescope' };
