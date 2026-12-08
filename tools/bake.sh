@@ -47,5 +47,8 @@ get "$OD/public-trees/exports/csv?delimiter=%2C" "$G/misc/trees.csv"
 get https://gtfs-static.translink.ca/gtfs/google_transit.zip "$G/misc/gtfs.zip"
 "$PY" tools/bake/shapes_gtfs.py "$G" "$G/misc/gtfs.zip" "$OUT" "$AREA" \
   || { echo "transit shapes failed; writing an empty set so the client still loads"; echo '{"rail":{},"bus":{}}' > "$OUT/shapes.json"; }
+# The timetable for the things TransLink does not report live: SkyTrain, SeaBus, West Coast
+# Express. Read by the translink-rail adapter, which has no other way to know where a train is.
+"$PY" tools/bake/rail_schedule.py "$G/misc/gtfs.zip" "$ROOT/data/rail-schedule.json" || true
 "$PY" tools/bake/codec.py "$OUT"
 echo "City baked into $OUT"

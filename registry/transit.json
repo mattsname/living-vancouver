@@ -584,5 +584,30 @@
   "limitations": "Buses only. A SkyTrain train cannot be shown from this feed at all; it would have to be run from the timetable.",
   "adapter": "translink-vehicles",
   "activation": "TRANSLINK_API_KEY"
+ },
+ {
+  "id": "translink-rail",
+  "name": "SkyTrain, SeaBus and West Coast Express from the timetable",
+  "provider": "TransLink",
+  "category": "transit",
+  "docs": "https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources",
+  "endpoint": "https://gtfs-static.translink.ca/gtfs/google_transit.zip",
+  "dataType": "GTFS static; trips placed along shapes.txt by shape_dist_traveled in stop_times.txt",
+  "coverage": "Expo, Millennium and Canada Lines, the SeaBus and West Coast Express",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "static file, read once per bake",
+  "updateFrequency": "recomputed every 10 s from a timetable that changes a few times a year",
+  "observedLatency": "not applicable; these are scheduled positions, not reports",
+  "license": "TransLink Open API Terms of Use; attribution to TransLink",
+  "class": "scheduled",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "5,844 trips, 41 shapes; 52 in motion at 12:28, 30 of them inside the frame"
+  },
+  "limitations": "Scheduled, not observed. TransLink reports no position for any of these, so a held or short-turned train will be wrong. Marked scheduled in the interface for that reason.",
+  "adapter": "translink-rail",
+  "activation": "runs once tools/bake/rail_schedule.py has written data/rail-schedule.json"
  }
 ]
