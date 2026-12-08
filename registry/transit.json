@@ -609,5 +609,30 @@
   "limitations": "Scheduled, not observed. TransLink reports no position for any of these, so a held or short-turned train will be wrong. Marked scheduled in the interface for that reason.",
   "adapter": "translink-rail",
   "activation": "runs once tools/bake/rail_schedule.py has written data/rail-schedule.json"
+ },
+ {
+  "id": "via-rail",
+  "name": "VIA Rail train positions",
+  "provider": "VIA Rail Canada",
+  "category": "transit",
+  "docs": "https://tsimobile.viarail.ca/",
+  "endpoint": "https://tsimobile.viarail.ca/data/allData.json",
+  "dataType": "JSON: position, speed, bearing and every station's scheduled and estimated time",
+  "coverage": "The national network. Only trains 1 and 2, the Canadian, reach Vancouver: three times a week each way into Pacific Central.",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "none published; the feed itself refreshes about every 2 minutes",
+  "updateFrequency": "2 minutes",
+  "observedLatency": "position 1-3 minutes old",
+  "license": "No published terms; the tracker is the public one behind viarail.ca. Attribution to VIA Rail.",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "HTTP 200, 66 trains, 21 with positions; none in frame, the Canadian was near Saskatoon and Jasper"
+  },
+  "limitations": "VIA's own advisory says the tracking relies on a cellular signal that is not always there. Usually nothing is in frame: this is a three-times-a-week arrival, not a service.",
+  "adapter": "via-rail",
+  "activation": "none"
  }
 ]
