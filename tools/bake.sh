@@ -41,7 +41,11 @@ get "$OD/public-trees/exports/csv?delimiter=%2C" "$G/misc/trees.csv"
 [ -s "$G/ras/dtm10f.npy" ] || { "$PY" tools/bake/rasters.py "$G/lidar/ras" "$G/ras"; "$PY" tools/bake/fill_dtm.py "$G/ras"; }
 "$PY" tools/bake/bake.py "$G" "$OUT" "$AREA"
 "$PY" tools/bake/shore.py "$G" "$OUT"
-# TransLink rail and bus shapes are Phase 2; the client needs the file to exist
-[ -s "$OUT/shapes.json" ] || echo '{"rail":{},"bus":{}}' > "$OUT/shapes.json"
+# SkyTrain, SeaBus, West Coast Express and the bus network, from TransLink's static GTFS. No key
+# for this one, unlike the realtime feed. Clipped to the area: shapes.json is read whole before
+# the city draws, and a route out to Langley is mostly geometry nobody will see.
+get https://gtfs-static.translink.ca/gtfs/google_transit.zip "$G/misc/gtfs.zip"
+"$PY" tools/bake/shapes_gtfs.py "$G" "$G/misc/gtfs.zip" "$OUT" "$AREA" \
+  || { echo "transit shapes failed; writing an empty set so the client still loads"; echo '{"rail":{},"bus":{}}' > "$OUT/shapes.json"; }
 "$PY" tools/bake/codec.py "$OUT"
 echo "City baked into $OUT"

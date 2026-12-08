@@ -53,7 +53,8 @@ export default defineAdapter({
         label: r ? (kind === 'bus' ? `Route ${(r.short ?? r.name).replace(/^0+(?=\d)/, '')}` : r.name) : 'TransLink',
         lat: v.lat, lon: v.lon, heading: v.bearing, speed: v.speed, t, expires: now + 5 * 60e3,
         props: {
-          route: r?.short ?? v.route, color: r?.color, vehicle: v.label, trip: v.trip, stop: v.stop,
+          // the GTFS route_id, which is what shapes.json is keyed by so a vehicle can snap to its line
+          route: v.route, color: r?.color, name: r?.short ?? r?.name, vehicle: v.label, trip: v.trip, stop: v.stop,
           status: v.status, occupancy: v.occupancy != null ? OCC[v.occupancy] : undefined,
         },
       });
