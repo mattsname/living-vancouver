@@ -75,7 +75,7 @@ function findPasses(now: number): CityEvent[] {
         id: `celestrak:pass-${id}-${Math.round(max.t / 600e3)}`, kind: 'satellite-pass', source: 'celestrak', basis: 'estimated', severity: visible && best.el >= 40 ? 1 : 0, t: s.el.epoch, start: rise, end: set, expires: set + 10 * 60e3,
         title: visible ? `${FAMOUS[id]} visible ${clock(seenFrom)}, up to ${Math.round(best.el)}° high` : `${FAMOUS[id]} passes overhead unseen, ${clock(max.t)}`,
         detail: visible ? `Rises in the ${dir(a.az)} at ${clock(rise)}, highest (${Math.round(max.el)}°) in the ${dir(max.az)} at ${clock(max.t)}, sets in the ${dir(z.az)} at ${clock(set)}.${seenFrom > rise + 10e3 ? ' Emerges from Earth’s shadow on the way.' : ''}${seenTo < set - 10e3 ? ' Fades into Earth’s shadow before setting.' : ''}` : `Peak ${Math.round(max.el)}° in the ${dir(max.az)}. ${sunEl(max.t) > -6 ? 'The sky is too bright to see it.' : 'It is in Earth’s shadow.'}`,
-        place: 'Boston sky', url: id === 25544 ? 'https://spotthestation.nasa.gov/' : undefined,
+        place: 'Vancouver sky', url: id === 25544 ? 'https://spotthestation.nasa.gov/' : undefined,
         props: { norad: id, visible, rise: { t: rise, az: R1(a.az), el: H }, max: { t: max.t, az: R1(max.az), el: R1(max.el), rangeKm: Math.round(max.range) }, set: { t: set, az: R1(z.az), el: H }, ...(visible ? { seen: { from: seenFrom, to: seenTo, bestEl: R1(best.el) } } : {}), track },
       });
     }
@@ -115,7 +115,7 @@ const astronomy = defineAdapter({
 
 function build(now: number): CityEvent[] {
   const ev: CityEvent[] = [], midnight = now - (now % 864e5);
-  const push = (key: string, t: number, title: string, detail: string, severity: 0 | 1 | 2, end = t + 3600e3, props: Record<string, unknown> = {}) => ev.push({ id: `astronomy:${key}`, kind: 'astronomy', source: 'astronomy', title, detail, place: 'Boston sky', t: midnight, start: t, end, severity, basis: 'scheduled', expires: end + 6 * 3600e3, props });
+  const push = (key: string, t: number, title: string, detail: string, severity: 0 | 1 | 2, end = t + 3600e3, props: Record<string, unknown> = {}) => ev.push({ id: `astronomy:${key}`, kind: 'astronomy', source: 'astronomy', title, detail, place: 'Vancouver sky', t: midnight, start: t, end, severity, basis: 'scheduled', expires: end + 6 * 3600e3, props });
   for (let t = midnight - 864e5; t < midnight + 400 * 864e5; t += 864e5) for (let q = 0; q < 4; q++) {
     const g = (x: number) => ((elongation(x) - q * 90 + 540) % 360) - 180; const a = g(t); if (!(a <= 0 && a > -30 && g(t + 864e5) > 0)) continue;
     const x = Math.round(crossing(elongation, q * 90, t, t + 864e5) / 60e3) * 60e3, dist = moonEcl(x).distKm;
