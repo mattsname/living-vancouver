@@ -9,6 +9,10 @@ TILE = 1000
 # How much of the frame to bake. The frame itself never changes, so widening the area
 # only adds tiles: baked tiles, saved views and the height grid all stay valid.
 AREA_BOXES = {'phase1': (49.265, -123.17, 49.318, -123.09),   # downtown, the West End, Stanley Park, north False Creek
+              # phase1 and the first ring south of False Creek: Kitsilano, Fairview, Mount
+              # Pleasant. 57 LiDAR tiles against phase1's 38, and 25,122 buildings against 7,401,
+              # because phase1 is mostly water, park and a few hundred towers.
+              'phase2': (49.255, -123.19, 49.318, -123.075),
               'all': (S, W, N, E)}
 def area_box(name):
     s, w, n, e = AREA_BOXES[name if name in AREA_BOXES else 'all']
