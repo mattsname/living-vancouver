@@ -1,9 +1,13 @@
 import { defineAdapter, ts, bostonTime, bostonDate, MPS_PER_KNOT } from '../../core/adapter.ts';
 import { CENTER } from '../../../../shared/model.ts';
 
-const OM = 'https://api.open-meteo.com/v1/forecast?latitude=42.3554&longitude=-71.0605&wind_speed_unit=ms&timeformat=unixtime&timezone=America%2FNew_York';
-const NWS = 'https://api.weather.gov/stations/KBOS/observations/latest';
-const AWC = 'https://aviationweather.gov/api/data/metar?ids=KBOS&format=json';
+// Open-Meteo is worldwide, so this follows CENTER rather than naming a place; timezone=auto
+// means the hours come back in the city's own time whichever city that is.
+const OM = `https://api.open-meteo.com/v1/forecast?latitude=${CENTER.lat}&longitude=${CENTER.lon}&wind_speed_unit=ms&timeformat=unixtime&timezone=auto`;
+// The airport's own observation, half-hourly and more often when it is changing. aviationweather
+// .gov carries METARs worldwide, so only the station id changes from one city to the next.
+const STATION = 'CYVR';
+const AWC = `https://aviationweather.gov/api/data/metar?ids=${STATION}&format=json`;
 type Wx = 'clear' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'sleet' | 'thunder';
 
 /** WMO weather code (Open-Meteo) → our condition. */
@@ -18,29 +22,10 @@ export function wmo(code: number, cloud: number): Wx {
 
 const OKTA: Record<string, number> = { CLR: 0, SKC: 0, NSC: 0, CAVOK: 0, FEW: 0.19, SCT: 0.44, BKN: 0.75, OVC: 1, VV: 1 };
 interface Obs {
-  t: number; from: 'nws' | 'awc'; tempC?: number; dewC?: number; humidity?: number; windMps?: number; windDir?: number; gustMps?: number;
+  t: number; from: 'metar'; tempC?: number; dewC?: number; humidity?: number; windMps?: number; windDir?: number; gustMps?: number;
   pressureHpa?: number; visibilityM?: number; feelsC?: number; text?: string; wx?: Wx; layers: { amount: number; baseM?: number }[];
 }
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-
-function fromNws(j: any): Obs | undefined {
-  const p = j?.properties, t = ts(p?.timestamp); if (!t) return undefined;
-  const val = (k: string, scale: Record<string, (x: number) => number>) => {
-    const q = p[k]; const v = num(q?.value); if (v === undefined) return undefined;
-    const f = scale[String(q.unitCode).replace('wmoUnit:', '')]; return f ? f(v) : undefined;
-  };
-  const id = (x: number) => x, speed = { 'km_h-1': (x: number) => x / 3.6, 'm_s-1': id }, pa = { Pa: (x: number) => x / 100 };
-  const phenomena: any[] = p.presentWeather ?? []; const has = (re: RegExp) => phenomena.some((w) => re.test(String(w.weather)) && w.modifier !== 'vicinity');
-  const wx: Wx | undefined = has(/thunder/) ? 'thunder' : has(/ice_pellets|freezing|sleet|hail|snow_pellets/) || phenomena.some((w) => w.modifier === 'freezing' && /rain|drizzle/.test(String(w.weather))) || (has(/rain/) && has(/snow/)) ? 'sleet'
-    : has(/snow/) ? 'snow' : has(/rain|drizzle/) ? 'rain' : has(/fog/) ? 'fog' : undefined;
-  return {
-    t, from: 'nws', tempC: val('temperature', { degC: id }), dewC: val('dewpoint', { degC: id }), humidity: val('relativeHumidity', { percent: id }),
-    windMps: val('windSpeed', speed), windDir: val('windDirection', { 'degree_(angle)': id }), gustMps: val('windGust', speed),
-    pressureHpa: val('seaLevelPressure', pa) ?? val('barometricPressure', pa), visibilityM: val('visibility', { m: id }),
-    feelsC: val('windChill', { degC: id }) ?? val('heatIndex', { degC: id }), text: p.textDescription || undefined, wx,
-    layers: (p.cloudLayers ?? []).map((l: any) => ({ amount: OKTA[l.amount] ?? 0, baseM: num(l.base?.value) })),
-  };
-}
 
 function fromMetar(m: any): Obs | undefined {
   const t = ts(m?.obsTime); if (!t) return undefined;
@@ -48,7 +33,7 @@ function fromMetar(m: any): Obs | undefined {
   const wx: Wx | undefined = has(/TS/) ? 'thunder' : has(/PL|FZRA|FZDZ|GS|GR/) || (has(/RA/) && has(/SN/)) ? 'sleet' : has(/SN|SG/) ? 'snow' : has(/RA|DZ|UP/) ? 'rain' : has(/FG/) ? 'fog' : undefined;
   const vis = /^([\d.]+)/.exec(String(m.visib ?? ''));
   return {
-    t, from: 'awc', tempC: num(m.temp), dewC: num(m.dewp), windMps: num(m.wspd) !== undefined ? m.wspd * MPS_PER_KNOT : undefined,
+    t, from: 'metar', tempC: num(m.temp), dewC: num(m.dewp), windMps: num(m.wspd) !== undefined ? m.wspd * MPS_PER_KNOT : undefined,
     windDir: num(m.wdir), gustMps: num(m.wgst) !== undefined ? m.wgst * MPS_PER_KNOT : undefined,
     pressureHpa: num(m.slp) ?? num(m.altim), visibilityM: vis ? Math.round(+vis[1] * 1609.344) : undefined, wx,
     layers: (m.clouds ?? []).map((l: any) => ({ amount: OKTA[l.cover] ?? 0, baseM: num(l.base) !== undefined ? l.base * 0.3048 : undefined })),
@@ -71,11 +56,11 @@ const weather = defineAdapter({
   intervalMs: 5 * 60e3,
   staleAfterMs: 40 * 60e3,
   async poll(ctx) {
-    const [a, b, c] = await Promise.allSettled([
-      ctx.json(NWS, { headers: { accept: 'application/geo+json' } }), ctx.json(AWC),
+    const [b, c] = await Promise.allSettled([
+      ctx.json(AWC),
       ctx.json(OM + '&current=temperature_2m,apparent_temperature,dew_point_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,rain,snowfall,snow_depth,weather_code,is_day'),
     ]);
-    const obsList = [a.status === 'fulfilled' ? fromNws(a.value) : undefined, b.status === 'fulfilled' ? fromMetar(b.value?.[0]) : undefined]
+    const obsList = [b.status === 'fulfilled' ? fromMetar(b.value?.[0]) : undefined]
       .filter((o): o is Obs => !!o && Date.now() - o.t < 100 * 60e3).sort((x, y) => y.t - x.t);
     const o = obsList[0], om = c.status === 'fulfilled' ? c.value?.current : undefined;
     if (!o && !om) throw (c as PromiseRejectedResult).reason ?? new Error('no current weather from any source');
@@ -99,7 +84,7 @@ const weather = defineAdapter({
       snowDepthM: r(depth, 3),
       text: o?.text ?? obsList.find((x) => x.text)?.text, isDay: om ? om.is_day === 1 : undefined,
       wx: o?.wx ?? (om ? wmo(om.weather_code, cloud ?? 0) : cloud !== undefined && cloud >= 0.5 ? 'cloudy' : 'clear'),
-      sources: [o ? (o.from === 'nws' ? 'NWS KBOS observation' : 'KBOS METAR via aviationweather.gov') : undefined, om ? 'Open-Meteo current' + (o ? ' (upper cloud, precipitation, snow depth, gaps)' : '') : undefined].filter(Boolean),
+      sources: [o ? `${STATION} METAR via aviationweather.gov` : undefined, om ? 'Open-Meteo current' + (o ? ' (upper cloud, precipitation, snow depth, gaps)' : '') : undefined].filter(Boolean),
     }), o?.t ?? ts(om.time)!, o ? 'observed' : 'estimated');
   },
 });
