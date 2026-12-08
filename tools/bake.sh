@@ -15,9 +15,19 @@ SSL_CERT_FILE=$("$PY" -c 'import certifi;print(certifi.where())'); export SSL_CE
 # resume rather than restart, and judge "already here" by the full size: a download cut short
 # leaves a non-empty file, and a truncated PBF fails much later with an unexplained EOF
 get() {
-  n=$(curl -fsSLI "$1" | awk 'tolower($1)=="content-length:"{v=$2} END{printf "%d", v}')
+  h=$(curl -fsSLI "$1")
+  n=$(printf '%s\n' "$h" | awk 'tolower($1)=="content-length:"{v=$2} END{printf "%d", v}')
   [ -s "$2" ] && [ "$n" -gt 0 ] && [ "$(wc -c <"$2" | tr -d ' ')" = "$n" ] && return 0
-  curl -fL --retry 5 --retry-all-errors --retry-delay 2 -C - -o "$2" "$1"
+  # Ask to continue only where the host offers byte ranges. The open data exports are built per
+  # request and arrive with neither a length nor ranges, so "already here" can never be proven
+  # and a second run would ask to carry on from the end of a file that is in fact whole, which
+  # curl refuses outright. Fetch those afresh into a .part that is moved into place only once
+  # complete, so an interrupted run leaves nothing behind that a later one mistakes for done.
+  if [ -s "$2" ] && [ "$n" -gt 0 ] && printf '%s\n' "$h" | grep -qi '^accept-ranges: *bytes'; then
+    curl -fL --retry 5 --retry-all-errors --retry-delay 2 -C - -o "$2" "$1"
+  else
+    curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "$2.part" "$1" && mv -f "$2.part" "$2"
+  fi
 }
 OD=https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets
 get https://download.geofabrik.de/north-america/canada/british-columbia/british-columbia-latest.osm.pbf "$G/osm/bc.osm.pbf"
