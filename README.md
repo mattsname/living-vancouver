@@ -41,7 +41,7 @@ Needs Node 20 or newer.
 ```sh
 git clone https://github.com/mattsname/living-vancouver && cd living-vancouver
 npm install
-sh tools/get-city.sh     # the baked city, checksum verified
+sh tools/get-city.sh     # 38 MB baked city, checksum verified
 npm run build
 npm start                # http://localhost:8787
 ```
