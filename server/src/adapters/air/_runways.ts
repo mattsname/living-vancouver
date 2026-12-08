@@ -1,15 +1,14 @@
 import { bearing, distM } from '../../core/adapter.ts';
 
-/** Runway ends at BOS (OurAirports, public domain): ident, threshold lat, lon. Pairs are opposite ends. */
+/** Runway ends at YVR (OurAirports, public domain): ident, threshold lat, lon. Pairs are opposite ends.
+ *  The two parallels run east-west along the north and south edges of Sea Island; 13/31 cuts across
+ *  them. OurAirports also lists a closed 3500 ft strip, which is left out. */
 const PAIRS: [string, number, number, string, number, number][] = [
-  ['4L', 42.357997, -71.014344, '22R', 42.378322, -71.004511],
-  ['4R', 42.351064, -71.011801, '22L', 42.376923, -70.999288],
-  ['9', 42.35580063, -71.01290131, '27', 42.36019897, -70.98770142],
-  ['14', 42.35660171, -71.0233002, '32', 42.34859848, -71.0082016],
-  ['15L', 42.373195, -71.008612, '33R', 42.368216, -71.001945],
-  ['15R', 42.3742981, -71.01789856, '33L', 42.3545990, -70.9916000],
+  ['08L', 49.205002, -123.200996, '26R', 49.200600, -123.160004],
+  ['08R', 49.190102, -123.208000, '26L', 49.184399, -123.161003],
+  ['13', 49.199902, -123.200996, '31', 49.184200, -123.181999],
 ];
-export const BOS = { lat: 42.3643, lon: -71.0052 };
+export const YVR = { lat: 49.193901, lon: -123.183998 };
 export interface RunwayEnd { id: string; lat: number; lon: number; hdg: number; len: number }
 export const RUNWAYS: RunwayEnd[] = PAIRS.flatMap(([a, alat, alon, b, blat, blon]) => {
   const len = distM(alat, alon, blat, blon);
