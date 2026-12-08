@@ -634,5 +634,55 @@
   "limitations": "VIA's own advisory says the tracking relies on a cellular signal that is not always there. Usually nothing is in frame: this is a three-times-a-week arrival, not a service.",
   "adapter": "via-rail",
   "activation": "none"
+ },
+ {
+  "id": "mobi",
+  "name": "Mobi by Rogers dock status",
+  "provider": "Mobi by Rogers / Fifteen",
+  "category": "transit",
+  "docs": "https://github.com/MobilityData/gbfs",
+  "endpoint": "https://gbfs.kappa.fifteen.eu/gbfs/2.2/mobi/en/gbfs.json",
+  "dataType": "GBFS 2.2: station_information, station_status, vehicle_types",
+  "coverage": "262 docks, all inside the frame; Mobi is a Vancouver-only system",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "none published",
+  "updateFrequency": "about a minute",
+  "observedLatency": "status seconds old",
+  "license": "Open; GBFS is published for public reuse. Attribution to Mobi by Rogers.",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "HTTP 200, 262 stations, 1,868 bikes of which 262 electric-assist"
+  },
+  "limitations": "num_ebikes_available is not populated by this feed, so the electric count comes from vehicle_types_available instead. free_bike_status is not read: 2,046 of its 2,103 bikes carry a station_id and are the docked ones again.",
+  "adapter": "mobi",
+  "activation": "none"
+ },
+ {
+  "id": "lime",
+  "name": "Lime free-floating vehicles",
+  "provider": "Lime",
+  "category": "transit",
+  "docs": "https://github.com/MobilityData/gbfs",
+  "endpoint": "https://data.lime.bike/api/partners/v2/gbfs/vancouver_bc/gbfs.json",
+  "dataType": "GBFS 2.2: free_bike_status, vehicle_types",
+  "coverage": "Metro Vancouver; about 1,500 vehicles, all inside the frame",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "none published",
+  "updateFrequency": "about a minute",
+  "observedLatency": "position a minute or two old",
+  "license": "Open; GBFS is published for public reuse. Attribution to Lime.",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "HTTP 200, 1,478 vehicles, every one a scooter"
+  },
+  "limitations": "All scooters at present. The feed declares bicycle types too, so bikes would appear without a code change if Lime deploys any; there are none today. Dockless, so there is nothing to draw but the vehicles.",
+  "adapter": "lime",
+  "activation": "none"
  }
 ]

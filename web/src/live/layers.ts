@@ -20,7 +20,10 @@ export const LAYERS: Layer[] = [
   { id: 'roads', name: 'Closures & incidents', group: 'Streets', on: true, events: ['traffic', 'road-closure', 'snow-emergency', 'flight-delay'], icon: 'cone', color: '#d9772b', far: 6 },
   { id: 'speed', name: 'Observed road speeds', group: 'Streets', on: true, kinds: ['roadsegment', 'sign'], icon: 'car', color: '#9a9a4d', far: 99 },
   { id: 'construction', name: 'Street work & construction', group: 'Streets', on: false, events: ['construction', 'public-works'], icon: 'cone', color: '#c9a23f', far: 3.2 },
-  { id: 'bikes', name: 'Bluebikes docks', group: 'Streets', on: true, kinds: ['bikeshare'], icon: 'bike', color: '#2f7fc1', far: 1.4 },
+  // Order matters: choose() takes the first layer whose kind and source both match, so the
+  // named docks must be tested before the catch-all for everything else on two wheels.
+  { id: 'bikes', name: 'Bike share stations', group: 'Streets', on: true, kinds: ['bikeshare'], sources: /mobi|bluebikes/, icon: 'bike', color: '#2f7fc1', far: 2.2 },
+  { id: 'scooters', name: 'Scooters & loose bikes', group: 'Streets', on: true, kinds: ['bikeshare'], icon: 'bike', color: '#8ab63f', far: 0.8 },
   { id: 'ev', name: 'EV charging & parking', group: 'Streets', on: false, kinds: ['ev', 'parking'], events: ['parking', 'street-cleaning'], icon: 'bolt', color: '#4a9a6a', far: 3.5 },
   { id: 'crashes', name: 'Past crashes', group: 'Streets', on: false, events: ['crash'], icon: 'dot', color: '#a35b4d', far: 5, note: 'historical' },
   { id: 'counters', name: 'Bike & traffic counters', group: 'Streets', on: false, kinds: ['sensor'], icon: 'dot', color: '#7f8a5d', far: 5, sources: /count/ },
