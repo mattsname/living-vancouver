@@ -2,8 +2,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { MPS_PER_KNOT, type AdapterContext } from '../../core/adapter.ts';
 import type { Entity } from '../../../../shared/model.ts';
 
-/** Harbor plus Massachusetts Bay out to the approaches: [south, west, north, east] */
-export const SEA = [42.0, -71.15, 42.68, -70.2] as const;
+/** The harbour and its approaches: [south, west, north, east].
+ *  Burrard Inlet and Indian Arm, English Bay and the freighters at anchor, the mouth of the
+ *  Fraser and both arms past Richmond, and far enough west into the Strait of Georgia to see
+ *  a ship coming. Wider than BOUNDS on purpose: a vessel should exist before it arrives. */
+export const SEA = [49.0, -123.6, 49.45, -122.75] as const;
 
 export interface Static { name?: string; type?: number; length?: number; beam?: number; dest?: string; call?: string; imo?: number; draught?: number; t?: number }
 export interface Fix { mmsi: string; lat: number; lon: number; sog?: number; cog?: number; hdg?: number; nav?: number; t: number }
