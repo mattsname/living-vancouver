@@ -33,6 +33,8 @@ OD=https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets
 get https://download.geofabrik.de/north-america/canada/british-columbia/british-columbia-latest.osm.pbf "$G/osm/bc.osm.pbf"
 get "$OD/local-area-boundary/exports/geojson" "$G/misc/hoods.geojson"
 get "$OD/street-lighting-poles/exports/csv?delimiter=%2C" "$G/misc/streetlights.csv"
+# 184,190 street trees, each with genus, species, measured height and trunk diameter
+get "$OD/public-trees/exports/csv?delimiter=%2C" "$G/misc/trees.csv"
 [ -s "$G/overture/water.parquet" ] || "$PY" tools/bake/fetch_overture.py "$G/overture"
 "$PY" tools/bake/fetch_lidar.py "$G/lidar" "$AREA"   # LIDAR_SRC=~/Downloads if the host turns the script away
 [ -s "$G/osm/layers.pkl" ] || "$PY" tools/bake/osm_extract.py "$G/osm/bc.osm.pbf" "$G/osm/layers.pkl"

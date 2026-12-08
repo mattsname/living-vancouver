@@ -13,6 +13,7 @@ import numpy as np, shapely, mapbox_earcut as earcut
 from shapely.geometry import box, Polygon, LineString
 from shapely import STRtree
 from scipy import ndimage
+from scipy.spatial import cKDTree
 from rasterio.features import rasterize
 from rasterio.transform import Affine
 from multiprocessing import Pool
@@ -562,11 +563,12 @@ def building_tile(tx, ty):
         write(f'{OUT}/b/{tx}_{ty}.bin', {'names': nl}, {**B.secs(), 'info': np.clip(np.array(info), -32767, 32767).astype('i2')}); write(f'{OUT}/m/{tx}_{ty}.bin', {}, M.secs()) if M.n else None
         out = (tx, ty, B.n, M.n)
     # ---- trees from LiDAR canopy maxima
-    r0 = int((N_END - (n0 + TILE)) / 2); c0 = int((x0 - GX0) / 2); pts = np.zeros((0, 3))
+    r0 = int((N_END - (n0 + TILE)) / 2); c0 = int((x0 - GX0) / 2); pts = np.zeros((0, 3)); H0 = None
     if r0 >= 0 and c0 >= 0 and r0 + 500 <= HAG.shape[0] and c0 + 500 <= HAG.shape[1]:
         # canopy from the vegetation returns alone, so no building can be mistaken for a tree;
         # the footprint mask stays as a backstop against misclassified roofs
-        H = CAN[r0:r0 + 500, c0:c0 + 500].astype('f4') / 10; H[H > 6000] = 0; bm = ndimage.binary_dilation(mask[10:510, 10:510], iterations=1); bx = box(x0, n0, x0 + TILE, n0 + TILE)
+        H = CAN[r0:r0 + 500, c0:c0 + 500].astype('f4') / 10; H[H > 6000] = 0; H0 = H.copy()  # before masking: a street tree stands in the road the mask removes
+        bm = ndimage.binary_dilation(mask[10:510, 10:510], iterations=1); bx = box(x0, n0, x0 + TILE, n0 + TILE)
         T2 = Affine(2, 0, x0, 0, -2, n0 + TILE)
         kill = [g for g in (shapely.intersection(ocean_parts[k], bx) for k in oc_tree.query(bx, predicate='intersects')) if not g.is_empty] + [wt_geo[k] for k in wt_tree.query(bx, predicate='intersects')]
         kill += [ROADS[k][0].buffer(ROADS[k][3] / 2 + 5) for k in rd_tree.query(bx, predicate='intersects') if ROADS[k][4]] + [ROADS[k][0].buffer(ROADS[k][3] / 2 + 1) for k in rd_tree.query(bx, predicate='intersects') if ROADS[k][1] < 2] + [RUN[k][0].buffer(RUN[k][2] / 2 + 30) for k in rn_tree.query(bx, predicate='intersects')] + [RAILS[k][0].buffer(4) for k in rl_tree.query(bx, predicate='intersects')] + [AREAS[k][0] for k in ar_tree.query(bx, predicate='intersects') if AREAS[k][1] in ('aerodrome', 'pitch', 'apron')]
@@ -575,9 +577,36 @@ def building_tile(tx, ty):
         H = np.where(bm, 0, H); S = ndimage.gaussian_filter(H, .8); peak = (S == ndimage.maximum_filter(S, size=5)) & (H > 3.4) & (H < 72) & (S > 1.6)
         rr, cc = np.where(peak); pts = np.column_stack([cc * 2 + 1 + (np.sin(rr * 12.9 + cc * 7.7) * .9), 1000 - (rr * 2 + 1) + (np.cos(rr * 3.3 + cc * 9.1) * .9), H[rr, cc]])
         if len(pts) > 5200: pts = pts[np.argsort((rr * 7919 + cc * 104729) % 100003)[:5200]]
+    # ---- the city's own street trees, which the canopy mask above has just removed
+    # A street tree stands in the road, and the road is killed off above so that a parked bus
+    # never becomes a maple. The city lists those trees by genus, so they come back here by
+    # name instead of being guessed at.
+    ct = CTREES.get((tx, ty))
+    cpts = np.zeros((0, 4))
+    if ct is not None and len(ct):
+        lx, ly = ct[:, 0] - x0, ct[:, 1] - n0
+        ins = (lx >= 0) & (lx < TILE) & (ly >= 0) & (ly < TILE)
+        lx, ly, sp_, ch = lx[ins], ly[ins], ct[ins, 2], ct[ins, 3]
+        hh_ = ch
+        if H0 is not None and len(lx):
+            # the survey height can be decades old, so take what the 2022 LiDAR saw where it saw
+            # anything: the tallest return in the 6 m around the trunk
+            rr_ = np.clip(((TILE - ly) / 2).astype(int), 0, 499); cc_ = np.clip((lx / 2).astype(int), 0, 499)
+            win = np.stack([H0[np.clip(rr_ + dr, 0, 499), np.clip(cc_ + dc, 0, 499)] for dr in (-1, 0, 1) for dc in (-1, 0, 1)])
+            m_ = win.max(0); hh_ = np.where(m_ > 3, m_, ch)
+        ok = hh_ > 2
+        cpts = np.column_stack([lx[ok], ly[ok], np.clip(hh_[ok], 0, 72), sp_[ok]])
+    if len(pts) and len(cpts):
+        # a canopy peak within 5 m of a listed tree is that tree; keep the city's name for it
+        d, _ = cKDTree(cpts[:, :2]).query(pts[:, :2], distance_upper_bound=5.)
+        pts = pts[~np.isfinite(d)]
+    pts = np.vstack([np.column_stack([pts, np.zeros(len(pts))]), cpts]) if len(pts) else cpts
     tr = np.zeros((len(pts), 4), 'i2')
     if len(pts):
-        z = height(pts[:, 0] + x0, pts[:, 1] + n0); tr[:, 0] = np.round((pts[:, 0] - 500) * Q); tr[:, 1] = np.round(z * Q); tr[:, 2] = np.round(-(pts[:, 1] - 500) * Q); tr[:, 3] = np.round(pts[:, 2] * 10)
+        z = height(pts[:, 0] + x0, pts[:, 1] + n0); tr[:, 0] = np.round((pts[:, 0] - 500) * Q); tr[:, 1] = np.round(z * Q); tr[:, 2] = np.round(-(pts[:, 1] - 500) * Q)
+        # tenths of a metre in the low ten bits, species index above them: 102.3 m of headroom
+        # against a 72 m ceiling, and room for 31 species, in the int16 that was already there
+        tr[:, 3] = np.minimum(np.round(pts[:, 2] * 10), 1023) + pts[:, 3].astype(int) * 1024
         tr = tr[np.random.default_rng((tx + 100) * 1000 + ty + 100).permutation(len(tr))]
     li = LIGHTS.get((tx, ty)); la = np.zeros((0, 4), 'i2')
     if li is not None:
@@ -595,6 +624,48 @@ for r in _csv.DictReader(open(GEO + '/misc/streetlights.csv', encoding='utf-8-si
     except Exception: continue
     LIGHTS[(int(x // TILE), int(n // TILE))].append((float(x), float(n)))
 LIGHTS = {k: np.array(v) for k, v in LIGHTS.items()}
+
+# ---- street trees, by genus
+# The city names the genus of all 184,190 of its trees, so a tree's shape and the colour it
+# turns can be the species it actually is rather than a hash of where it stands. Group 0 is
+# left for a tree found in the LiDAR canopy that the city does not list: a park Douglas fir or
+# something in a back garden, which keeps the old guess-from-position behaviour.
+# Order is fixed: the renderer indexes it, and it is published in meta.json as 'species'.
+SPECIES = ['unknown', 'maple', 'cherry', 'oak', 'ash', 'hornbeam', 'linden', 'cedar', 'beech',
+           'magnolia', 'crabapple', 'hawthorn', 'elm', 'ironwood', 'dogwood', 'chestnut',
+           'douglas-fir', 'katsura', 'plane', 'pine', 'honey-locust', 'sweetgum', 'birch',
+           'poplar', 'conifer', 'broadleaf']
+SPI = {k: i for i, k in enumerate(SPECIES)}
+GENUS = {'ACER': 'maple', 'PRUNUS': 'cherry', 'QUERCUS': 'oak', 'FRAXINUS': 'ash',
+         'CARPINUS': 'hornbeam', 'TILIA': 'linden', 'THUJA': 'cedar', 'FAGUS': 'beech',
+         'MAGNOLIA': 'magnolia', 'MALUS': 'crabapple', 'CRATAEGUS': 'hawthorn', 'ULMUS': 'elm',
+         'PARROTIA': 'ironwood', 'CORNUS': 'dogwood', 'AESCULUS': 'chestnut',
+         'PSEUDOTSUGA': 'douglas-fir', 'CERCIDIPHYLLUM': 'katsura', 'PLATANUS': 'plane',
+         'PINUS': 'pine', 'GLEDITSIA': 'honey-locust', 'LIQUIDAMBAR': 'sweetgum',
+         'BETULA': 'birch', 'POPULUS': 'poplar',
+         # everything else that is unmistakably a conifer; the rest fall to broadleaf
+         'PICEA': 'conifer', 'ABIES': 'conifer', 'TSUGA': 'conifer', 'CEDRUS': 'conifer',
+         'CHAMAECYPARIS': 'conifer', 'JUNIPERUS': 'conifer', 'LARIX': 'conifer',
+         'METASEQUOIA': 'conifer', 'SEQUOIA': 'conifer', 'SEQUOIADENDRON': 'conifer',
+         'TAXUS': 'conifer', 'CRYPTOMERIA': 'conifer', 'CALOCEDRUS': 'conifer',
+         'CUPRESSUS': 'conifer', 'PSEUDOLARIX': 'conifer', 'TAXODIUM': 'conifer'}
+CTREES = collections.defaultdict(list)
+_tp = GEO + '/misc/trees.csv'
+if os.path.exists(_tp):
+    for r in _csv.DictReader(open(_tp, encoding='utf-8-sig')):
+        try:
+            lat, lon = (float(v) for v in r['geo_point_2d'].split(','))
+            x, n = fwd(lon, lat)
+        except Exception: continue
+        sp = SPI[GENUS.get(r['genus_name'].strip().upper(), 'broadleaf')]
+        try: h = float(r['height_m'] or 0)
+        except ValueError: h = 0.
+        CTREES[(int(x // TILE), int(n // TILE))].append((float(x), float(n), sp, h))
+    CTREES = {k: np.array(v) for k, v in CTREES.items()}
+    log('street trees', sum(len(v) for v in CTREES.values()), 'in', len(CTREES), 'tiles')
+else:
+    CTREES = {}
+    log('street trees', 'no trees.csv; canopy only')
 
 def run(job):
     k, tx, ty = job
@@ -638,6 +709,6 @@ if __name__ == '__main__':
         if name and c <= 5:
             p = g.interpolate(.5, normalized=True); k = (name, round(p.x / 2500), round(p.y / 2500))
             if k not in st or g.length > st[k][2]: st[k] = (round(p.x), round(p.y), g.length)
-    json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d')), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
+    json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), species=SPECIES, tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d')), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
     json.dump(dict(places=places, poi=poi, streets=[[k[0], v[0], v[1]] for k, v in st.items()]), open(f'{OUT}/places.json', 'w'), separators=(',', ':'))
     log('done', dict(tot), {k: len(v) for k, v in man.items()})
