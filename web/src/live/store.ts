@@ -15,8 +15,29 @@ export class Live {
     es.addEventListener('t', (m) => { this.lastMsg = Date.now(); this.clock(+(m as MessageEvent).data); });
     es.onerror = () => { this.state(false); es.close(); if (this.es !== es) return; this.es = null; setTimeout(() => this.start(), this.wait * (0.8 + Math.random() * 0.4)); this.wait = Math.min(30000, this.wait * 1.8); };
     if (!this.dog) this.dog = setInterval(() => { if (this.es && Date.now() - this.lastMsg > 45000) { this.state(false); this.es.close(); this.start(); } }, 10000);
+    this.watchTab();
   }
-  private dog: any = 0;
+  private dog: any = 0; private away: any = 0; private watching = false;
+  /**
+   * A tab that is not on screen still streams about 60 MB an hour while drawing nothing: the
+   * frame loop gives up on document.hidden, the connection does not. So let the stream go
+   * once it has been hidden a while, and take it up again on return. Returning costs one
+   * snapshot, around 640 kB, which is cheaper than staying connected after about forty
+   * seconds; five minutes of grace means flicking between tabs never pays that at all.
+   *
+   * Hidden, not idle. Ambient mode pans a tab nobody is touching and must keep its data; a
+   * screen in a foyer showing this all day is the point, not an abuse of it. The only thing
+   * being let go is a tab nobody can see, which the renderer had already stopped drawing.
+   */
+  private watchTab() {
+    if (this.watching || typeof document === 'undefined') return;
+    this.watching = true;
+    addEventListener('visibilitychange', () => {
+      clearTimeout(this.away);
+      if (document.hidden) this.away = setTimeout(() => { if (!document.hidden || !this.es) return; this.es.close(); this.es = null; this.state(false); }, 5 * 60e3);
+      else if (!this.es) { this.wait = 1000; this.start(); }
+    });
+  }
   private state(c: boolean) { if (c !== this.connected) { this.connected = c; this.onState.forEach((f) => f()); } }
   private clock(t: number) { const s = t - Date.now(); this.skew = this.skew ? this.skew * 0.9 + s * 0.1 : s; }
   private snapshot(d: Delta) {
