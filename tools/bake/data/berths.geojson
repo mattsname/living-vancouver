@@ -1,0 +1,24 @@
+{
+  "type": "FeatureCollection",
+  "_comment": [
+    "Water where a tall LiDAR return is a moored vessel rather than port infrastructure.",
+    "Subtracted from the structure pass in tools/bake/bake.py (see STRUCT_* and BERTHS).",
+    "",
+    "Hand-maintained on purpose: no open dataset marks a berth. OSM gives Centerm and Vanterm",
+    "no landuse and no pier polygon at all, and tags the Roberts Bank terminals a nature",
+    "reserve; Overture's ocean polygon covers those wharves as well as the water, because the",
+    "terminals are reclaimed land outside the mapped coastline. Ground elevation does not",
+    "separate them either: Centerm's wharf deck sits at -0.55 m, lower than boats afloat in",
+    "Coal Harbour.",
+    "",
+    "Where two LiDAR epochs exist -- the city and its inner harbour -- was10.npy handles this",
+    "automatically, because a ship moves between flights and a crane does not. These polygons",
+    "are only needed where one flight is all there has ever been, which is Roberts Bank.",
+    "",
+    "THESE ARE FIRST-PASS GUESSES placed from the height raster, not from imagery. Expect to",
+    "nudge them. Draw generously over open water and keep them clear of the apron: anything",
+    "inside a polygon loses its LiDAR-derived structures entirely, so an over-wide berth will",
+    "delete gantry cranes along with the ship beside them."
+  ],
+  "features": []
+}

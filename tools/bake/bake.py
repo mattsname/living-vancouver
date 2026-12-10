@@ -14,8 +14,9 @@ from shapely.geometry import box, Polygon, LineString
 from shapely import STRtree
 from scipy import ndimage
 from scipy.spatial import cKDTree
-from rasterio.features import rasterize
+from rasterio.features import rasterize, shapes
 from rasterio.transform import Affine
+import multiprocessing
 from multiprocessing import Pool
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import *
@@ -417,6 +418,59 @@ def far_tile(tx, ty):
 # ------------------------------------------------------------------ buildings
 LIMIT = area_box(ONLY) if ONLY in AREA_BOXES else box(X0, N0, X1, N1)
 STY = {k: i for i, k in enumerate(['wood', 'brick', 'brownstone', 'stone', 'concrete', 'glass', 'industrial', 'civic', 'structure', 'modern'])}
+# Reading structures straight off the LiDAR surface, for the port's unmapped industry.
+#
+# The gate is veg5.npy, Metro Vancouver's land cover, used as a negative filter: extrude the
+# tall surface except where the land cover says it is a plant. The obvious gate -- only inside
+# OSM industrial land use -- was tried first and is wrong here, because OSM tags the Roberts
+# Bank terminals 'reserve' and 'wetland' and puts no industrial polygon, no rail and no road
+# on them at all. Asking the land cover "is this a building?" fails too; it calls the reclaimed
+# ground under both terminals Water. Asking "is this a tree?" is the question it answers well.
+STRUCT_MIN = 4.0          # below this is trucks, single-stacked containers and noise
+STRUCT_MAX = 80.0         # Westshore's shiploaders are ~70 m; past 80 is transmission wire
+STRUCT_BAND = 4.0         # height quantisation; a crane becomes a few stepped terraces
+STRUCT_MIN_AREA = 40.0    # m2, drops vectorised speckle
+VEG = np.load(GEO + '/ras/veg5.npy', mmap_mode='r') if os.path.exists(GEO + '/ras/veg5.npy') else None
+if VEG is None:
+    log('no veg5.npy: structures will not be read off the LiDAR surface '
+        '(run tools/bake/fetch_landcover.py)')
+# Was anything standing here when somebody flew it before? 0 no older look, 1 was bare,
+# 2 was standing. A ship moves between flights and a crane does not, and nothing else in a
+# static surface tells them apart: Overture's ocean polygon covers the Deltaport, Westshore and
+# Centerm wharves alike, and Centerm's deck sits lower than boats afloat in Coal Harbour.
+# Only meaningful where two epochs exist, which is the city and its harbour. See epoch_mask.py.
+WAS = np.load(GEO + '/ras/was10.npy', mmap_mode='r') if os.path.exists(GEO + '/ras/was10.npy') else None
+if WAS is None:
+    log('no was10.npy: vessels moored during the scan will be built as structures '
+        '(run tools/bake/epoch_mask.py)')
+# Water where a structure read off the surface is a vessel rather than a building, for the
+# berths that only one flight has ever seen and where the epoch test therefore cannot help.
+# Hand-maintained because no open dataset marks a berth: OSM gives Centerm and Vanterm no
+# landuse and no pier, and tags Roberts Bank a nature reserve.
+BERTHS = []
+BERTH_FILE = os.path.join(os.path.dirname(__file__), 'data', 'berths.geojson')
+if os.path.exists(BERTH_FILE):
+    for f in json.load(open(BERTH_FILE))['features']:
+        g = to_local(shapely.geometry.shape(f['geometry']))
+        BERTHS.append(g if g.is_valid else g.buffer(0))
+    if BERTHS: log('berths', len(BERTHS), 'from data/berths.geojson')
+berth_tree = STRtree(BERTHS) if BERTHS else None
+# Berth faces: seaward of each, only things taller than keep_above survive. The cranes are the
+# tallest objects on a container quay by a wide margin and they stand in a line, so a height
+# floor applied on the water side alone takes the moored ships and leaves the cranes. See
+# data/quays.geojson for why the five more obvious tests do not work.
+QUAYS = []
+QUAY_FILE = os.path.join(os.path.dirname(__file__), 'data', 'quays.geojson')
+if os.path.exists(QUAY_FILE):
+    for f in json.load(open(QUAY_FILE))['features']:
+        p = f['properties']
+        ln = to_local(shapely.geometry.shape(f['geometry']))
+        br = math.radians(p.get('seaward_bearing', 0))
+        QUAYS.append(dict(line=ln, nrm=(math.sin(br), math.cos(br)),
+                          off=float(p.get('offset_m', 20)), keep=float(p.get('keep_above_m', 35)),
+                          name=p.get('name', '?')))
+    if QUAYS: log('quay faces', len(QUAYS), 'from data/quays.geojson')
+quay_tree = STRtree([q['line'] for q in QUAYS]) if QUAYS else None
 hoods = json.load(open(GEO + '/misc/hoods.geojson'))
 HOODS = []
 for f in hoods['features']:
@@ -556,6 +610,106 @@ def building_tile(tx, ty):
                         if q is not None and q.area > 30: v, t = extrude(q.simplify(1), z0 + h, z0 + h + 3.2, 0.1); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
                 emit_mid(p, z0, z0 + (h if sty else h * .88), sty, r, tint)
         mask |= lab > 0
+
+    # ---- structures nobody mapped, read off the LiDAR surface
+    # Overture and OSM both stop at the terminal gate. Deltaport and Westshore have no building
+    # footprint in either source -- zero, on all three of their tiles -- so the loop above built
+    # nothing there and the busiest container terminal in Canada baked as empty asphalt. HRDEM
+    # did measure them: 31 m of gantry crane at Roberts Bank, 70 m of coal stacker next door.
+    # Where the height raster is the only description of a place, it is the one to use.
+    #
+    # Two things make this safe to do. It is gated on OSM calling the ground industrial, which
+    # is how a crane is told from a cottonwood: outside the city there is no canopy class, so
+    # raw height alone would extrude every hedgerow in Delta into a wall. And it is banded
+    # rather than outlined -- these shapes are 17-25% fill, legs and booms with sky between --
+    # so one prism around a blob would seal off a whole terminal. Slicing the surface into
+    # height bands keeps a crane reading as a narrow ridge standing over a low apron.
+    bxt = box(x0, n0, x0 + TILE, n0 + TILE)
+    r0s, c0s = int((N_END - (n0 + TILE)) / 2), int((x0 - GX0) / 2)
+    if VEG is not None and r0s >= 0 and c0s >= 0 and r0s + 500 <= HAG.shape[0] and c0s + 500 <= HAG.shape[1]:
+        T2 = Affine(2, 0, x0, 0, -2, n0 + TILE)
+        # veg5 is 5 m on the same frame origin; nearest-sample it onto these 2 m cells
+        vr0, vc0 = int((N_END - (n0 + TILE)) / 5), int((x0 - GX0) / 5)
+        vi = np.clip(vr0 + (np.arange(500) * 2 // 5), 0, VEG.shape[0] - 1)
+        vj = np.clip(vc0 + (np.arange(500) * 2 // 5), 0, VEG.shape[1] - 1)
+        plant = np.asarray(VEG[vi[:, None], vj[None, :]]).astype(bool)
+        # Inside the city the canopy model is the better witness by a long way: it comes from
+        # the vegetation returns of a 49 points/m2 classified cloud, against a 5 m land cover
+        # fitted to 2020 satellite imagery. Measured without this, the land cover alone let
+        # enough of Kitsilano's and Dunbar's street trees through to grow those tiles 26-35%,
+        # and Mount Pleasant 62% -- all of it trees extruded as sheds. Outside the city chm2 is
+        # nodata, reads as no canopy, and the land cover carries the gate by itself.
+        can = np.asarray(CAN[r0s:r0s + 500, c0s:c0s + 500]).astype('f4') / 10
+        plant |= np.where(can > 6000, 0, can) > 2.0
+        # a plant's crown spreads past the cell the classifier put it in, so give it a margin
+        yard = ~ndimage.binary_dilation(plant, iterations=2)
+        # and nothing already built from a footprint
+        yard &= ~ndimage.binary_dilation(mask[10:510, 10:510], iterations=2)
+        # Bridges are drawn from OSM already, deck profile and all, so reading them off the
+        # surface as well builds a second messy copy beside the real one: the Ironworkers
+        # Memorial sprouts protrusions and the rail bridge next to it comes out doubled. A
+        # bridge is also the one structure whose LiDAR return is nowhere near its own ground,
+        # so the band heights are meaningless there.
+        span = ([ROADS[k][0].buffer(ROADS[k][3] / 2 + 12) for k in rd_tree.query(bxt, predicate='intersects') if ROADS[k][4]]
+                + [RAILS[k][0].buffer(14) for k in rl_tree.query(bxt, predicate='intersects') if RAILS[k][2]])
+        if span:
+            yard &= ~rasterize([(g, 1) for g in span if not g.is_empty], out_shape=(500, 500),
+                               transform=T2, dtype='u1').astype(bool)
+        # Vessels moored when the scan was flown. Where an older flight saw this ground bare,
+        # whatever is standing on it now arrived and will leave: a ship, not a crane. Where
+        # there was no older look (value 0) nothing is claimed and the cell is left alone.
+        if WAS is not None:
+            wi = np.clip(int((N_END - (n0 + TILE)) / 10) + (np.arange(500) * 2 // 10), 0, WAS.shape[0] - 1)
+            wj = np.clip(int((x0 - GX0) / 10) + (np.arange(500) * 2 // 10), 0, WAS.shape[1] - 1)
+            yard &= np.asarray(WAS[wi[:, None], wj[None, :]]) != 1
+        # and the berths that only one flight has ever seen
+        if berth_tree is not None:
+            bk = berth_tree.query(bxt, predicate='intersects')
+            if len(bk):
+                yard &= ~rasterize([(BERTHS[k], 1) for k in bk], out_shape=(500, 500),
+                                   transform=T2, dtype='u1').astype(bool)
+        h = HAG[r0s:r0s + 500, c0s:c0s + 500].astype('f4') / 10
+        h = np.where((h > STRUCT_MIN) & (h < STRUCT_MAX) & yard, h, 0)
+        # ships moored when the scan was flown: seaward of a berth face, keep only the cranes
+        if quay_tree is not None:
+            qk = quay_tree.query(bxt.buffer(400), predicate='intersects')
+            if len(qk):
+                wx_ = x0 + (np.arange(500) * 2 + 1)
+                wn_ = (n0 + TILE) - (np.arange(500) * 2 + 1)
+                for k in qk:
+                    q = QUAYS[k]
+                    c = shapely.get_coordinates(q['line'])
+                    ax, an = float(c[0][0]), float(c[0][1])
+                    bx_, bn_ = float(c[-1][0]), float(c[-1][1])
+                    tx_, tn_ = bx_ - ax, bn_ - an
+                    L = math.hypot(tx_, tn_) or 1.0
+                    tx_, tn_ = tx_ / L, tn_ / L
+                    dx = wx_[None, :] - ax; dn = wn_[:, None] - an
+                    sea = dx * q['nrm'][0] + dn * q['nrm'][1]       # metres seaward of the face
+                    along = dx * tx_ + dn * tn_                     # metres along it
+                    out = (sea > q['off']) & (along > -120) & (along < L + 120)
+                    h = np.where(out & (h < q['keep']), 0, h)
+        if (h > 0).any():
+            # a 3x3 maximum first: at 2 m a crane leg is one cell wide and vectorises into
+            # slivers, and taking the local max thickens it into something with a face
+            h = ndimage.maximum_filter(h, 3) * (h > 0)
+            band = np.ceil(h / STRUCT_BAND).astype('i2')          # 0 where nothing stands
+            for geom, bv in shapes(band, mask=band > 0, transform=T2, connectivity=4):
+                top_h = float(bv) * STRUCT_BAND
+                p = shapely.geometry.shape(geom)
+                if p.area < STRUCT_MIN_AREA:
+                    continue
+                p = p.simplify(1.5)
+                if p.geom_type != 'Polygon' or not p.is_valid or p.area < STRUCT_MIN_AREA:
+                    continue
+                cc = shapely.get_coordinates(p)
+                z0 = float(height(cc[:, 0], cc[:, 1]).min())
+                sty = STY['structure'] if top_h > 12 else STY['industrial']
+                r = rnd01(*p.representative_point().coords[0])
+                v, t = extrude(p, z0, z0 + top_h)
+                B.add(v, z0, sty, r, t, z0 + top_h, ox, on, 0)
+                emit_mid(p, z0, z0 + top_h, sty, r)
+            mask[10:510, 10:510] |= band > 0
     out = None
     if B.n:
         nl = [''] * (len(names) + 1)
@@ -682,7 +836,14 @@ if __name__ == '__main__':
     fr = sorted({(math.floor(x / 4), math.floor(y / 4)) for x, y in rng}); jobs += [('f', *t) for t in fr]
     jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (4 if j[0] == 'f' else 1))
     man = {'g': [], 'f': [], 'b': [], 'm': [], 'l': [], 't': []}; far = collections.defaultdict(list); tot = collections.Counter()
-    with Pool(18) as p:
+    # 18 was chosen when the frame was the city and each worker's share of it was small. macOS
+    # starts workers with spawn, so every one re-imports this module and builds its own copy of
+    # the 615,731 buildings, 332,679 roads and their trees: measured at the port's frame, that
+    # is ~1 GB and ~2 min of setup per worker, so memory binds long before cores do. 18 workers
+    # would want ~19 GB. Six measured 7.8 GB all in and baked phase1 clean; BAKE_JOBS overrides.
+    jobs_n = int(os.environ.get('BAKE_JOBS') or min(os.cpu_count() or 4, 6))
+    log(f'pool of {jobs_n} ({os.cpu_count()} cores, {multiprocessing.get_start_method()} start)')
+    with Pool(jobs_n) as p:
         for c, (k, r) in enumerate(p.imap_unordered(run, jobs, chunksize=1)):
             if c % 400 == 0: log(c, '/', len(jobs), dict(tot))
             if r is None: continue

@@ -1,0 +1,45 @@
+{
+ "type": "FeatureCollection",
+ "_comment": [
+  "Berth faces. Seaward of each line, only structures taller than keep_above_m are kept.",
+  "",
+  "This is how a moored ship is told from a gantry crane, after six other ideas failed. The",
+  "two are geometrically inseparable in a single-epoch surface -- a ship lies hard alongside",
+  "the wharf, inside the same data footprint, touching the same apron, at a similar height to",
+  "the container stacks behind it. What does separate them is that the cranes are the tallest",
+  "things on the quay by a wide margin, and they stand in a line.",
+  "",
+  "Measured at Roberts Bank: above 40 m there are seven compact runs, all aligned within 9",
+  "degrees of each other, 65 to 118 m tall -- the cranes. No ship-sized mass (250 m or more",
+  "along its axis) appears above 40 m at all. So a height floor applied only on the water side",
+  "of the crane line removes hulls and deck cargo and leaves the cranes standing.",
+  "",
+  "seaward_bearing is a compass bearing in degrees pointing from the line toward open water.",
+  "offset_m shifts the test that far seaward, so crane booms overhanging the berth survive.",
+  "Lines are derived from the LiDAR surface itself, which is openly licensed."
+ ],
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "GCT Deltaport berth face",
+    "seaward_bearing": 121,
+    "offset_m": 20,
+    "keep_above_m": 35
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -123.14632,
+      49.02533
+     ],
+     [
+      -123.15487,
+      49.01613
+     ]
+    ]
+   }
+  }
+ ]
+}
