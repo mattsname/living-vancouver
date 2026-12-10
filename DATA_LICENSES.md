@@ -51,5 +51,13 @@ Names and marks belong to their owners.
 - **City of Vancouver** — LiDAR 2022, street lighting poles, local area boundaries.
   [Open Government Licence – Vancouver](https://opendata.vancouver.ca/pages/licence/). Attribution required; contains
   information licensed under the Open Government Licence – Vancouver.
+- **Natural Resources Canada** — High Resolution Digital Elevation Model mosaic, 1 m, via CanElevation.
+  [Open Government Licence – Canada 2.0](https://open.canada.ca/en/open-government-licence-canada). Attribution required;
+  contains information licensed under the Open Government Licence – Canada. The ground and building heights everywhere in the
+  port except the City of Vancouver come from this; inside the city they come from the city's own LiDAR.
+- **Metro Vancouver** — Land Cover Classification 2020.
+  [Open Government Licence – Metro Vancouver](https://open-data-portal-metrovancouver.hub.arcgis.com/pages/Open%20Government%20Licence).
+  Used only to decide which tall things in the LiDAR surface are vegetation; no geometry is
+  drawn from it.
 - **OpenStreetMap contributors** — British Columbia extract via Geofabrik. ODbL 1.0, attribution required.
 - **Overture Maps Foundation** — buildings and water. ODbL 1.0 and CDLA Permissive 2.0 by source.

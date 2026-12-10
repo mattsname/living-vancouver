@@ -205,5 +205,51 @@
    "result": "reviewed as an alternative basemap; the baked tiles are used instead"
   },
   "limitations": "Would need a tessellator in the client, which is why the city is baked"
+ },
+ {
+  "id": "nrcan-hrdem-mosaic",
+  "name": "NRCan High Resolution DEM mosaic (1 m)",
+  "provider": "Natural Resources Canada / CanElevation",
+  "category": "Geodata",
+  "docs": "https://datacube.services.geo.ca/stac/api/collections/hrdem-mosaic-1m",
+  "endpoint": "https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/2_3-mosaic-1m-{dsm,dtm}.tif",
+  "dataType": "DSM and DTM rasters, 1 m, float32, EPSG:3979, cloud-optimized GeoTIFF",
+  "coverage": "Canada, in 500 km blocks; block 2_3 covers the whole port except 3.6 km of open water at the south-west corner",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published; served from S3 with byte ranges",
+  "updateFrequency": "Static per block; sources flown 2013 to 2023, most recent source wins on overlap",
+  "observedLatency": null,
+  "license": "Open Government Licence - Canada 2.0",
+  "class": "historical",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-09",
+   "result": "851 frame tiles outside the city read as 1 km windows out of a 500,000 px square COG, about 1.8 MB and 4 s each; DTM agrees with the city's own 2022 LiDAR to +0.09 m median over four tiles"
+  },
+  "limitations": "A surface, not a classification: it cannot separate canopy from buildings, so no canopy raster comes from it and outside the city the bake has no trees. Heights are CGVD2013 and sit 0.14 m above the city's CGVD28GVRD, uncorrected. Nodata over water and over Point Roberts, where the published footprint spills across the border but the data stops at it. Coverage is 83% of the land in the full port box but 99% of the land in the baked corridors; the shortfall is North Shore and Coquitlam mountain."
+ },
+ {
+  "id": "mv-land-cover-2020",
+  "name": "Metro Vancouver Land Cover Classification 2020",
+  "provider": "Metro Vancouver",
+  "category": "Geodata",
+  "docs": "https://open-data-portal-metrovancouver.hub.arcgis.com/datasets/5dd153684b9b41249c0dcf09e79c9b25",
+  "endpoint": "https://www.arcgis.com/sharing/rest/content/items/6ac28c93c17e4101b17fb67cedab8e82/data",
+  "dataType": "16-class land cover raster, 5 m, EPSG:26910",
+  "coverage": "Metro Vancouver plus a 5 km buffer; 98.5% of the port frame",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published",
+  "updateFrequency": "Static; PlanetScope imagery of August 2020 over LiDAR of 2016-2020",
+  "observedLatency": null,
+  "license": "Open Government Licence - Metro Vancouver",
+  "class": "historical",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-10",
+   "result": "23 MB download reprojected to a 5 m vegetation mask over the frame, 36.9% vegetation; measured over tall HRDEM cells it calls Westshore 0.0% vegetation and Delta farmland 67.2%, which is the separation the structure pass needs"
+  },
+  "limitations": "Used only as a negative gate -- is this tall thing a plant? -- never as a source of geometry. It cannot answer the positive question: it classifies the reclaimed ground under Deltaport and Westshore as Water for 73-82% of their tall cells. Three to six years older than the HRDEM it gates, so it knows nothing built since 2020."
  }
 ]
