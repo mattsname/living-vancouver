@@ -66,7 +66,7 @@ for r in rd('shapes.txt'):
         pts[r['shape_id']].append((int(r['shape_pt_sequence']), float(r['shape_pt_lon']), float(r['shape_pt_lat'])))
 
 # the frame, with a margin so a route that clips the corner still gets drawn
-s0, w0, n0_, e0 = AREA_BOXES.get(AREA, AREA_BOXES['all'])
+s0, w0, n0_, e0 = area_bounds(AREA)
 bx0, bn0 = fwd(w0, s0); bx1, bn1 = fwd(e0, n0_)
 FRAME = shapely.box(float(bx0) - 400, float(bn0) - 400, float(bx1) + 400, float(bn1) + 400)
 

@@ -5,8 +5,9 @@ dist/
 .geo/
 web/public/
 release/
-# runtime state
-data/
+# runtime state. Anchored: an unanchored "data/" also hid tools/bake/data, which is
+# source -- the quay and berth geometry the structure pass reads.
+/data/
 *.db
 *.db-*
 *.log

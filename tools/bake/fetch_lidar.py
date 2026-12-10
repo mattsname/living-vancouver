@@ -21,7 +21,7 @@ Open Government Licence - Vancouver.
 import sys, os, json, time, zipfile, urllib.request, urllib.parse, shutil
 import shapely, laspy
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
-from geo import AREA_BOXES
+from geo import area_boxes
 import lidar_rasters
 
 API = 'https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/lidar-2022/records'
@@ -44,11 +44,13 @@ def catalogue():
 
 
 def wanted():
-    s, w, n, e = AREA_BOXES[AREA if AREA in AREA_BOXES else "all"]
     # a tile is in if its published footprint meets the area, with enough slack to cover
     # bilinear lookups at the edges. The grid is 1 km, so anything under ~600 m of margin
     # selects the same 38 tiles for phase1; past that each step costs whole tiles of download.
-    box = shapely.box(w, s, e, n).buffer(0.004)
+    #
+    # The area's own shape, not its envelope: 'port' is three arms around the city, and the
+    # rectangle around them reaches Langley, where the city has never flown a tile anyway.
+    box = shapely.union_all([shapely.box(w, s, e, n) for s, w, n, e in area_boxes(AREA)]).buffer(0.004)
     out = []
     for r in catalogue():
         if ONLY and r['name'] not in ONLY:

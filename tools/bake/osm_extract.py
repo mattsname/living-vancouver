@@ -1,11 +1,96 @@
-"""OSM PBF -> pickled layers in local metres."""
-import sys, pickle, osmium, shapely, numpy as np, time
+"""OSM PBF -> pickled layers in local metres.
+
+Everything here is clipped to the frame from geo.py, so the pickle is only good for the frame
+that made it. It records that frame under the 'frame' key and skips the 17-minute re-read when
+it still matches; widening the frame to the port and keeping a city pickle would have meant no
+roads, no land use and no piers anywhere in Delta, Richmond, Surrey or New Westminster, with
+the bake running to completion and saying nothing.
+"""
+import sys, os, pickle, osmium, shapely, numpy as np, time
 from shapely import wkb
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import *
 pbf, out = sys.argv[1], sys.argv[2]
 fab = osmium.geom.WKBFactory()
 PAD = 0.01
+FRAME = (S - PAD, W - PAD, N + PAD, E + PAD)
+if os.path.exists(out) and os.path.getsize(out) > 0:
+    try:
+        was = pickle.load(open(out, 'rb')).get('frame')
+    except Exception:
+        was = None
+    if was is not None and max(abs(a - b) for a, b in zip(was, FRAME)) < 1e-9:
+        print(f'{out} already covers {FRAME}'); raise SystemExit(0)
+    print(f'{out} was clipped to {was}, the frame is now {FRAME}; re-reading', flush=True)
+
+# `--check` answers one question for bake.sh -- does the extract need to run again? -- and
+# exits 0 for no, 1 for yes, without looking at the PBF. That lets the PBF download be skipped
+# entirely when the pickle already fits the frame, which matters because the URL it comes from
+# is a "-latest" that changes daily: comparing our copy's length against it would re-fetch
+# 1.25 GB on every bake to replace a whole, md5-verified extract with a differently whole one.
+if '--check' in sys.argv:
+    raise SystemExit(1)
+
+
+def check_pbf(path):
+    """Walk the blob headers before handing the file to osmium.
+
+    A PBF truncated in transit keeps a valid header, so it opens fine and then dies inside the
+    iterator with 'invalid BlobHeader size', hundreds of seconds in and pointing at nothing you
+    can act on. This reads only the framing -- a couple of seconds -- and says where it ends.
+    """
+    import struct
+    n = os.path.getsize(path); off = 0; blobs = 0
+    with open(path, 'rb') as f:
+        while off < n:
+            b = f.read(4)
+            if len(b) < 4:
+                return f'ends mid-header after {blobs:,} blobs'
+            size, = struct.unpack('>I', b)
+            if not 0 < size <= 64 * 1024:
+                return (f'blob {blobs:,} at byte {off:,} ({off / n * 100:.2f}% of the file) claims a '
+                        f'{size:,}-byte header, which is not a size a PBF can hold')
+            raw = f.read(size)
+            if len(raw) < size:
+                return f'ends inside blob header {blobs:,}'
+            ds, i = None, 0
+            while i < len(raw):                       # protobuf: find field 3, the datasize
+                key = raw[i]; i += 1
+                fn, wt = key >> 3, key & 7
+                if wt == 2:
+                    ln = sh = 0
+                    while True:
+                        byt = raw[i]; i += 1; ln |= (byt & 0x7f) << sh; sh += 7
+                        if not byt & 0x80: break
+                    i += ln
+                elif wt == 0:
+                    v = sh = 0
+                    while True:
+                        byt = raw[i]; i += 1; v |= (byt & 0x7f) << sh; sh += 7
+                        if not byt & 0x80: break
+                    if fn == 3: ds = v
+                else:
+                    break
+            if ds is None:
+                return f'blob header {blobs:,} carries no datasize'
+            off = f.tell() + ds
+            if off > n:
+                return f'blob {blobs:,} runs {off - n:,} bytes past the end of the file'
+            f.seek(off); blobs += 1
+    return None
+
+
+bad = check_pbf(pbf)
+if bad:
+    raise SystemExit(
+        f'\n{pbf}\nis not a whole PBF: {bad}.\n\n'
+        'This is what a download cut short looks like. The file opens, the header reads, and\n'
+        'osmium then fails deep in the first pass with nothing useful to say. Fetch it again --\n'
+        'the `get` helper in tools/bake.sh checks the length it was given against the length it\n'
+        'received, so a short file will not survive a second attempt:\n\n'
+        '  curl -fL --retry 5 -o .geo/osm/bc.osm.pbf \\\n'
+        '    https://download.geofabrik.de/north-america/canada/british-columbia-latest.osm.pbf\n\n'
+        'Geofabrik publishes an md5 beside it; compare before trusting it.')
 L = {k: [] for k in ('road', 'rail', 'area', 'water', 'waterway', 'pier', 'tree', 'place', 'poi', 'runway', 'barrier', 'named_building', 'part')}
 ROAD = {'motorway':0,'motorway_link':0,'trunk':1,'trunk_link':1,'primary':2,'primary_link':2,'secondary':3,'secondary_link':3,'tertiary':4,'tertiary_link':4,
         'residential':5,'unclassified':5,'living_street':5,'service':6,'pedestrian':7,'footway':8,'cycleway':8,'path':8,'steps':8,'busway':4,'track':9}
@@ -84,4 +169,6 @@ for o in fp:
         if poi:
             r = g.representative_point(); L['poi'].append((r.x, r.y, poi[0], poi[1], t['name'], t.get('wikidata', ''), g.area, 'a%d' % o.id))
 print({k: len(v) for k, v in L.items()}, round(time.time() - t0))
-pickle.dump(L, open(out, 'wb'), protocol=5)
+L['frame'] = FRAME
+pickle.dump(L, open(out + '.part', 'wb'), protocol=5)
+os.replace(out + '.part', out)
