@@ -40,6 +40,94 @@
      ]
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Centerm / Vanterm berth face",
+    "seaward_bearing": 0,
+    "offset_m": 20,
+    "keep_above_m": 35
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -123.04373,
+      49.26472
+     ],
+     [
+      -123.00662,
+      49.26607
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Lynnterm berth face",
+    "seaward_bearing": 180,
+    "offset_m": 20,
+    "keep_above_m": 35
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -123.00387,
+      49.28702
+     ],
+     [
+      -122.97501,
+      49.28899
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Ballantyne berth face",
+    "seaward_bearing": 330,
+    "offset_m": 20,
+    "keep_above_m": 35
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -123.08428,
+      49.28405
+     ],
+     [
+      -123.06778,
+      49.28899
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Fraser Surrey Docks face",
+    "seaward_bearing": 240,
+    "offset_m": 20,
+    "keep_above_m": 35
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -122.85681,
+      49.19998
+     ],
+     [
+      -122.84031,
+      49.18199
+     ]
+    ]
+   }
   }
  ]
 }
