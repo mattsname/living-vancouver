@@ -11,8 +11,14 @@ needs no certificates on the machine.
 | Memory | 120 to 230 MB (360 MB in the first minute) | 120 MB | 155 MB |
 | Outbound | ~0 | 9 Mbps | 22 MB each, once (cached by Cloudflare afterward) |
 
-Disk: 400 MB image, 206 MB city, up to 350 MB of history (48 h of frames, 30 days of events). A viewer streams about 10 MB an hour.
+Disk: 400 MB image, 38 MB city, up to 350 MB of history (48 h of frames, 30 days of events).
 **1 vCPU and 1 GB is enough. 2 vCPU and 4 GB is comfortable.**
+
+The outbound figures above were measured on Boston. Vancouver streams more because more is moving in frame — about
+560 buses, 475 vessels and 1,480 scooters. One viewer measures **17 kB/s, so about 60 MB an hour**, and the server
+sends each client its own copy, so 400 of them would be near 54 Mbps rather than 9. That is still a quarter of a
+500 Mbps link, and the per-viewer rate is the number that matters for a metered host. A tab that is not on screen
+drops its stream after five minutes and picks it up on return, so only visible tabs are counted.
 
 Rendering happens in the visitor's browser, so picture quality does not depend on the server. What a bigger server or a CDN buys is
 faster first loads for many visitors at once: put Cloudflare in front and the tiles are served from its edge.
@@ -29,6 +35,8 @@ DigitalOcean Basic, 1 vCPU, 1 GB, 1 TB transfer, $6, or 2 GB for $12. Any Ubuntu
    ```sh
    scp deploy/setup.sh ubuntu@SERVER_IP: && ssh -t ubuntu@SERVER_IP 'sudo sh setup.sh'
    ```
+   Hetzner and DigitalOcean give you `root` and no `ubuntu` user, so there it is `root@SERVER_IP` and plain
+   `sh setup.sh`, and `root@` again in every command below. The script reads `SUDO_USER` and works either way.
 2. Put the domain on Cloudflare (Free plan): add the site, then change the name servers at your registrar to the two it shows.
 3. Cloudflare dashboard, **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**. Name it, choose Docker, and copy the
    token (the long string after `--token`). Add a public hostname: your domain or subdomain, type `HTTP`, URL `app:8787`.
