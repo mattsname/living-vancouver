@@ -167,8 +167,11 @@ export interface Delta {
   health?: SourceHealth[];
 }
 
-/** Greater Vancouver: everything we ingest is clipped to this unless it is sky or sea context. */
-export const BOUNDS = { south: 49.17, west: -123.28, north: 49.35, east: -123.00 } as const;
+/** The Port of Vancouver: everything we ingest is clipped to this unless it is sky or sea
+ *  context. Mirrors S/W/N/E in tools/bake/geo.py. Widened from the city box to the port so the
+ *  feeds reach the water the port actually works -- Roberts Bank, the Fraser, the inlet east of
+ *  the Second Narrows -- which is where the ships this demo is about are berthed. */
+export const BOUNDS = { south: 48.99, west: -123.30, north: 49.45, east: -122.55 } as const;
 export const CENTER = { lat: 49.2827, lon: -123.1207 } as const;
 export const inBounds = (lat: number, lon: number, pad = 0) =>
   lat >= BOUNDS.south - pad && lat <= BOUNDS.north + pad && lon >= BOUNDS.west - pad && lon <= BOUNDS.east + pad;
