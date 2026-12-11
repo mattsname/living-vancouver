@@ -100,7 +100,7 @@ def lanes(s, d):
     try: return max(1, min(8, int(float(s.split(';')[0]))))
     except Exception: return d
 ROADS = []
-for g, c, link, br, tn, ly, name, ln, ow, svc, ref, sw, hw, ms, _tl in L['road']:
+for g, c, link, br, tn, ly, name, ln, ow, svc, ref, sw, hw, ms, _tl, bs in L['road']:
     if tn: continue
     one = ow in ('yes', '1', '-1')
     d = 1 if link else (DEFL[c] if (not one or c in (0,)) else max(1, DEFL[c] - (1 if c > 3 else 0)))
@@ -116,9 +116,9 @@ for g, c, link, br, tn, ly, name, ln, ow, svc, ref, sw, hw, ms, _tl in L['road']
     try: lyr = int(float(ly))
     except Exception: lyr = 0
     if hw == 'footway' and g.length < 4: continue
-    ROADS.append((g, c, MAT[mat], w, br, lyr, one, n, name, link))
+    ROADS.append((g, c, MAT[mat], w, br, lyr, one, n, name, link, bs))
 rd_tree = STRtree([r[0] for r in ROADS])
-RAILS = [(g, k, br, tn, n, s) for g, k, br, tn, ly, n, s, u in L['rail'] if not tn]
+RAILS = [(g, k, br, tn, n, s, bs) for g, k, br, tn, ly, n, s, u, bs in L['rail'] if not tn]
 rl_tree = STRtree([r[0] for r in RAILS])
 RUN = [(g, k, (float(w) if w.replace('.', '').isdigit() else (45 if k == 'runway' else 22))) for g, k, r, w in L['runway']]
 rn_tree = STRtree([r[0] for r in RUN])
@@ -142,7 +142,167 @@ def profile(g, br):
     h = ndimage.median_filter(h, size=9, mode='nearest') if m > 4 else np.full(m, np.median(h))
     h = np.clip(h, 0, 62)
     return s, p, z + h
+def strut(mesh, a, b, r, mat, taper=1.0):
+    """A square-section member from a to b, both (x, n, z). The frame it draws is suggested
+    rather than engineered: at the scale this renders, a tower reads by its silhouette and a
+    cable by its curve, and a faithful lattice would be a thousand invisible triangles."""
+    a = np.asarray(a, 'f8'); b = np.asarray(b, 'f8')
+    d = b - a; L = float(np.linalg.norm(d))
+    if L < 0.5: return
+    d = d / L
+    up = np.array([0.0, 0.0, 1.0])
+    if abs(d[2]) > 0.95: up = np.array([1.0, 0.0, 0.0])
+    u = np.cross(d, up); u /= np.linalg.norm(u) + 1e-9
+    v = np.cross(d, u)
+    V = []
+    for p, rr in ((a, r), (b, r * taper)):
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            e = p + u * rr * sx + v * rr * sy
+            V.append([e[0], e[1], e[2], 0])
+    I = []
+    for f in range(4):
+        p0, p1 = f, (f + 1) % 4
+        I += [p0, p1, p0 + 4, p1, p1 + 4, p0 + 4]
+    I += [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]
+    mesh.add(np.array(V, 'f8'), np.tile([mat, 128, 0, 0], (8, 1)), I)
+
+
+def superstructure(mesh, p, z, zg, kind, w):
+    """What stands above a bridge deck, from its OSM bridge:structure.
+
+    The deck itself is already drawn -- LiDAR first returns, median filtered, tied down where
+    the bridge meets the ground -- and for a beam bridge that is the whole bridge. Everything
+    here is what a deck alone cannot show: the towers and cables of Lions Gate, the cantilever
+    truss of the Ironworkers, the fans of Port Mann and Golden Ears.
+
+    It is generated rather than measured because the LiDAR does not hold it. Measured in a 50 m
+    corridor over each crossing, the Ironworkers' truss contributes 0.0% of cells above its own
+    deck -- the structure is simply absent -- and Lions Gate loses all returns over the Narrows.
+    What the surface does carry is the deck, which is what the bake was already using.
+    """
+    n = len(p)
+    if n < 8: return
+    span = float(np.hypot(*(p[-1] - p[0])))
+    if span < 120: return
+    mid = n // 2
+    clear = float(np.median(z - zg))              # how high the deck rides over the ground
+    if clear < 6: return
+    d = p[min(mid + 1, n - 1)] - p[max(mid - 1, 0)]
+    d = d / (np.hypot(*d) + 1e-9)
+    o = np.array([-d[1], d[0]])
+    half = max(w * 0.5, 5.0)
+    M = MAT['deckside']
+
+    def tower(j, h):
+        """Two legs and a cross-brace, straddling the deck."""
+        base = z[j] - 2.0
+        top = z[j] + h
+        legs = []
+        for sg in (-1, 1):
+            q = p[j] + o * half * sg
+            strut(mesh, (q[0], q[1], base), (q[0], q[1], top), 2.2, M, taper=0.55)
+            legs.append((q, top))
+        for f in (0.62, 0.95):
+            a = legs[0][0]; b = legs[1][0]; zz = z[j] + h * f
+            strut(mesh, (a[0], a[1], zz), (b[0], b[1], zz), 1.5, M)
+        return legs
+
+    if kind == 'suspension':
+        # towers at the quarter points, a catenary between them, hangers down to the deck
+        h = min(max(span * 0.11, 28.0), 115.0)
+        ja, jb = int(n * 0.27), int(n * 0.73)
+        tower(ja, h); tower(jb, h)
+        for sg in (-1, 1):
+            pts = []
+            for j in range(n):
+                t = (j - ja) / max(jb - ja, 1)
+                if j < ja or j > jb:
+                    # the side spans: a straight run down to the deck at the abutment
+                    tt = (ja - j) / max(ja, 1) if j < ja else (j - jb) / max(n - 1 - jb, 1)
+                    zz = z[j] + h * (1 - min(tt, 1.0)) * 0.55
+                else:
+                    sag = 4 * t * (1 - t)                   # 0 at the towers, 1 mid-span
+                    zz = z[j] + h * (1 - sag * 0.86)
+                q = p[j] + o * half * sg
+                pts.append((q[0], q[1], zz))
+            for j in range(len(pts) - 1):
+                strut(mesh, pts[j], pts[j + 1], 0.55, M)
+            for j in range(ja + 2, jb - 1, 2):
+                q = p[j] + o * half * sg
+                if pts[j][2] - z[j] > 3:
+                    strut(mesh, pts[j], (q[0], q[1], z[j]), 0.3, M)
+
+    elif kind == 'cable-stayed':
+        # a single tower at each third, fans running to the deck either side of it
+        h = min(max(span * 0.13, 30.0), 120.0)
+        for jt in (int(n * 0.3), int(n * 0.7)):
+            tower(jt, h)
+            apex = z[jt] + h * 0.92
+            for sg in (-1, 1):
+                q0 = p[jt] + o * half * sg
+                for k in range(3, int(n * 0.22), 3):
+                    for j in (jt - k, jt + k):
+                        if 1 <= j < n - 1:
+                            q = p[j] + o * half * sg
+                            strut(mesh, (q0[0], q0[1], apex), (q[0], q[1], z[j] + 1.0), 0.32, M)
+
+    elif kind in ('truss', 'arch'):
+        # a through-truss: top chord over the centre span, verticals and a zigzag web
+        h = min(max(span * 0.085, 14.0), 46.0)
+        ja, jb = int(n * 0.16), int(n * 0.84)
+        for sg in (-1, 1):
+            top = []
+            for j in range(ja, jb + 1):
+                t = (j - ja) / max(jb - ja, 1)
+                rise = math.sin(math.pi * t) ** 0.7 if kind == 'arch' else min(1.0, math.sin(math.pi * t) * 1.9)
+                q = p[j] + o * half * sg
+                top.append((q[0], q[1], z[j] + 1.5 + h * rise))
+            for j in range(len(top) - 1):
+                strut(mesh, top[j], top[j + 1], 0.75, M)
+            for k in range(0, len(top), 2):
+                j = ja + k
+                q = p[j] + o * half * sg
+                if top[k][2] - z[j] > 3:
+                    strut(mesh, top[k], (q[0], q[1], z[j]), 0.45, M)
+            for k in range(0, len(top) - 2, 2):
+                j = ja + k
+                q = p[min(j + 2, n - 1)] + o * half * sg
+                strut(mesh, (q[0], q[1], z[min(j + 2, n - 1)]), top[k], 0.3, M)
+        # portal bracing across the top at each end of the centre span
+        for k in (0, len(top) - 1):
+            j = ja + k
+            a = p[j] + o * half; b = p[j] - o * half
+            zz = z[j] + 1.5 + h * (min(1.0, math.sin(math.pi * (k / max(len(top) - 1, 1))) * 1.9)
+                                   if kind != 'arch' else math.sin(math.pi * (k / max(len(top) - 1, 1))) ** 0.7)
+            if zz - z[j] > 4:
+                strut(mesh, (a[0], a[1], zz), (b[0], b[1], zz), 0.8, M)
+
+
+# OSM tags bridge:structure on every crossing here that has one, but two need help: it calls
+# the Alex Fraser a suspension bridge, which it is not, and leaves the Second Narrows rail
+# bridge untagged. Keyed on a name fragment, lowercase.
+STRUCTURE_FIX = [('alex fraser', 'cable-stayed'), ('second narrows rail', 'truss')]
+# Ways that run alongside a crossing and share its tagging rather than being it.
+BRIDGE_ALIAS = ('bike route', 'bike path', 'multi-use path', 'sidewalk', 'greenway', 'connector')
+# A pedestrian suspension footbridge is a different object to a suspension bridge: Capilano is
+# 120 m of cable and plank, and the generator would stand 28 m towers over it.
+BRIDGE_MIN_WIDTH = 6.0
+
+
+def structure_of(name, tagged):
+    nm = (name or '').lower()
+    for frag, kind in STRUCTURE_FIX:
+        if frag in nm:
+            return kind
+    return tagged or ''
+
+
 NODES = collections.defaultdict(list)
+# Whole crossings, not the way fragments OSM splits them into. A superstructure has to be
+# generated against the full span -- the towers of a suspension bridge sit at its quarter
+# points, and a fragment does not know where those are. Keyed by name, so the eight ways of
+# the Ironworkers become one 2.6 km crossing. Assigned later to the tile holding the midpoint.
+SPANS = {}
 BR = [i for i, r in enumerate(ROADS) if r[4]]
 BRR = [i for i, r in enumerate(RAILS) if r[2]]
 PROF = {}
@@ -171,6 +331,49 @@ for (t, i), (s, p, z) in PROF.items():
     if len(z) <= 5: z = np.interp(s, [0, LN], [a, b]) if LN < 40 else z
     PROF[(t, i)][2] = z
 log('bridges', len(BR), len(BRR))
+
+# Stitch the fragments of each named crossing into one centreline, in order along it, and keep
+# the ones with a superstructure worth drawing. A bridge arrives as up to 56 separate ways.
+_by_name = collections.defaultdict(list)
+for tag, idxs, arr in (('r', BR, ROADS), ('t', BRR, RAILS)):
+    for i in idxs:
+        if (tag, i) not in PROF: continue
+        nm = arr[i][8] if tag == 'r' else arr[i][4]
+        kind = structure_of(nm, arr[i][10] if tag == 'r' else arr[i][6])
+        if kind not in ('suspension', 'cable-stayed', 'truss', 'arch') or not nm: continue
+        # The bike route and sidewalk slung beside a crossing are mapped as their own named
+        # ways carrying the same bridge:structure, so Alex Fraser arrives three times and
+        # would get three sets of towers standing in each other. Keep the carriageway.
+        if any(f in nm.lower() for f in BRIDGE_ALIAS): continue
+        # the sidewalk and bike-route ways alongside a crossing carry its name too; one
+        # superstructure per crossing, so keep the widest carriageway and drop the rest
+        wd = arr[i][3] if tag == 'r' else 3.6
+        _by_name[(nm, kind)].append((i, tag, wd))
+for (nm, kind), parts in _by_name.items():
+    wmax = max(w for _, _, w in parts)
+    if wmax < BRIDGE_MIN_WIDTH: continue
+    use = [(i, t) for i, t, w in parts if w >= wmax - 0.1]
+    pts = []
+    for i, t in use:
+        s_, p_, z_ = PROF[(t, i)]
+        pts.append(np.column_stack([p_, z_]))
+    if not pts: continue
+    A = np.vstack(pts)
+    # order along the crossing's own long axis, then thin to about one sample per 12 m
+    mu = A[:, :2].mean(0)
+    _, _, vt = np.linalg.svd(A[:, :2] - mu)
+    t_ = (A[:, :2] - mu) @ vt[0]
+    A = A[np.argsort(t_)]
+    keep = [0]
+    for j in range(1, len(A)):
+        if np.hypot(*(A[j, :2] - A[keep[-1], :2])) > 12:
+            keep.append(j)
+    A = A[keep]
+    if len(A) < 8: continue
+    mid = A[len(A) // 2]
+    SPANS[(nm, kind)] = (A[:, :2], A[:, 2], float(mid[0]), float(mid[1]), wmax)
+log('spans with a superstructure', len(SPANS),
+    sorted({k for _, k in SPANS}) if SPANS else '')
 
 # ------------------------------------------------------------------ mesh helpers
 class Mesh:
@@ -332,11 +535,11 @@ def ground_tile(tx, ty):
             c = densify(shapely.get_coordinates(p)[:, :2], 24); s0 = float(shapely.line_locate_point(g, shapely.points(c[0])));  yield c, s0
     P = {k: list(pieces(k)) for k in surf}
     for k in surf:   # sidewalk casings under everything
-        _, cl, mat, w, _, _, one, nl, _, link = ROADS[k]
+        _, cl, mat, w, _, _, one, nl, _, link, *_r = ROADS[k]
         if cl in (2, 3, 4, 5) and not link:
             for c, s0 in P[k]: ribbon(ov_, c, w + (4.4 if cl < 5 else 3.4), MAT['sidewalk'], height(c[:, 0], c[:, 1]))
     for k in surf:
-        _, cl, mat, w, _, _, one, nl, _, link = ROADS[k]; info = min(nl, 15) | (16 if one else 0) | (32 if link else 0)
+        _, cl, mat, w, _, _, one, nl, _, link, *_r = ROADS[k]; info = min(nl, 15) | (16 if one else 0) | (32 if link else 0)
         for c, s0 in P[k]: ribbon(ov_, c, w, mat, height(c[:, 0], c[:, 1]), info, along0=s0)
     for k in rn_tree.query(bx.buffer(40), predicate='intersects'):
         g, kd, w = RUN[k]
@@ -347,7 +550,7 @@ def ground_tile(tx, ty):
         if kd == 'runway':
             for p in clip_lines(g, bx): c = densify(shapely.get_coordinates(p)[:, :2], 24); ribbon(ov_, c, max(w, 30), MAT['runway'], height(c[:, 0], c[:, 1]), 0, cap=False, along0=float(shapely.line_locate_point(g, shapely.points(c[0]))))
     for k in rl_tree.query(bx, predicate='intersects'):
-        g, kd, br, tn, nm, sv = RAILS[k]
+        g, kd, br, tn, nm, sv, _bs = RAILS[k]
         if br: continue
         for p in clip_lines(g, bx): c = densify(shapely.get_coordinates(p)[:, :2], 24); ribbon(ov_, c, 3.0, MAT['rail'], height(c[:, 0], c[:, 1]), 1 if kd in ('light_rail', 'tram') else 0, cap=False, along0=float(shapely.line_locate_point(g, shapely.points(c[0]))))
     # elevated structures, assigned to the tile containing their midpoint
@@ -373,6 +576,10 @@ def ground_tile(tx, ty):
                             I = []
                             for f in range(4): a_, b_ = f * 2, ((f + 1) % 4) * 2; I += [a_, b_, a_ + 1, b_, b_ + 1, a_ + 1]
                             st.add(np.array(V), np.tile([MAT['deckside'], 128, 0, 0], (8, 1)), I)
+    # towers, cables and trusses, once per crossing, in the tile holding its midpoint
+    for (nm, kind), (sp, sz, mx, mn, sw) in SPANS.items():
+        if x0 <= mx < x0 + TILE and n0 <= mn < n0 + TILE:
+            superstructure(st, sp, sz, height(sp[:, 0], sp[:, 1]), kind, sw)
     S_ = {**secs('b', base, x0 + 500, n0 + 500), **secs('o', ov_, x0 + 500, n0 + 500), **secs('s', st, x0 + 500, n0 + 500), **secs('w', wa, x0 + 500, n0 + 500)}
     if not S_: return None
     write(f'{OUT}/g/{tx}_{ty}.bin', {}, S_)
@@ -397,7 +604,7 @@ def far_tile(tx, ty):
         for k in byc.get(c, []):
             g = AREAS[k][0].simplify(8); q = shapely.intersection(g if g.is_valid else g.buffer(0), bx); q = shapely.intersection(q, land); drape(ov_, q, cells, ct, MAT[c], height, rnd=k % 256)
     for k in sorted(rd_tree.query(bx, predicate='intersects'), key=lambda k: -ROADS[k][1]):
-        g, cl, mat, w, br, ly, one, nl, _, link = ROADS[k]
+        g, cl, mat, w, br, ly, one, nl, _, link, *_r = ROADS[k]
         if cl > 5: continue
         for p in clip_lines(g.simplify(4), bx):
             c = densify(shapely.get_coordinates(p)[:, :2], 125); z = height(c[:, 0], c[:, 1])
@@ -866,7 +1073,7 @@ if __name__ == '__main__':
     poi = [dict(n=n, k=f'{k}={v}', x=round(x), y=round(y), a=round(a), w=1 if wd else 0) for x, y, k, v, n, wd, a, oid in L['poi'] if X0 < x < X1 and N0 < y < N1]
     hd = [dict(n=n, x=round(g.representative_point().x), y=round(g.representative_point().y), a=round(g.area), r=[[round(a), round(b)] for a, b in max(polys(g), key=lambda p: p.area).simplify(12).exterior.coords]) for n, g in HOODS]
     st = {}
-    for g, c, m, w, br, ly, one, nl, name, link in ROADS:
+    for g, c, m, w, br, ly, one, nl, name, link, *_r in ROADS:
         if name and c <= 5:
             p = g.interpolate(.5, normalized=True); k = (name, round(p.x / 2500), round(p.y / 2500))
             if k not in st or g.length > st[k][2]: st[k] = (round(p.x), round(p.y), g.length)
