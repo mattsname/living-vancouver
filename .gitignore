@@ -23,3 +23,6 @@ __pycache__/
 .vscode/
 .idea/
 *.swp
+# reference photographs are somebody else's copyright; the models they inform are not
+tools/bake/models/reference/*
+!tools/bake/models/reference/README.md

@@ -1,1 +1,22 @@
-[]
+[
+ {
+  "file": "canada-place.obj",
+  "lon": -123.11135,
+  "lat": 49.28862,
+  "bearing": 62,
+  "kind": "building",
+  "material": "structure",
+  "z": "ground",
+  "replaces": "Canada Place"
+ },
+ {
+  "file": "science-world.obj",
+  "lon": -123.10364,
+  "lat": 49.27341,
+  "bearing": 65,
+  "kind": "building",
+  "material": "structure",
+  "z": "ground",
+  "replaces": "Science World"
+ }
+]

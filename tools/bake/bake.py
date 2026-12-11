@@ -656,6 +656,7 @@ STY = {k: i for i, k in enumerate(['wood', 'brick', 'brownstone', 'stone', 'conc
 
 MODELS = _models.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models'),
                       fwd, MAT.get, lambda s_: STY.get(s_), log)
+MODEL_REPLACES = {m['replaces'] for m in MODELS if m['replaces']}
 for _m in MODELS:
     if _m['replaces']:
         for _k in [k for k in SPANS if k[0] == _m['replaces']]:
@@ -822,6 +823,9 @@ def building_tile(tx, ty):
         for i, k in enumerate(ks):
             hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = gs[i]; a, b = np.searchsorted(sl, [i + 1, i + 2]); cell = sh[a:b]; x, n = cent[k]
             if BAREA[k] < 12: continue
+            # a hand-made model of this building stands in for its footprint, so do not also
+            # extrude the footprint: a box would sit inside the model
+            if name and name in MODEL_REPLACES: continue
             cell = cell[cell != 65535] / 10.0; h = None; eave = None; est = False
             if len(cell) >= 2:
                 p30, p60, p92 = np.percentile(cell, [30, 60, 92]); med = cell[cell > 2.0]
