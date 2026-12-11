@@ -53,6 +53,26 @@ def flags(p, typ):
     for i, k in idx.T: b[i], u[i] = src[k][1] and not src[k][2], src[k][2]
     return u, b
 
+
+_road_br = None
+def road_flags(p):
+    """The same question for buses, asked of the road layer.
+
+    A bus route over Lions Gate was being laid on the terrain, which under a bridge is the
+    water: the deck rides 60 m above it and the bus sank to sea level. Rail paths already
+    carried their bridges -- this is what buses were missing.
+    """
+    global _road_br
+    if _road_br is None:
+        src = [(g, br, tn) for g, c, link, br, tn, *_ in roads]
+        _road_br = (src, STRtree([s[0] for s in src])) if src else ([], None)
+    src, t = _road_br
+    if t is None: return np.zeros(len(p), bool), np.zeros(len(p), bool)
+    idx = t.query_nearest(shapely.points(p), max_distance=26, all_matches=False)
+    u = np.zeros(len(p), bool); b = np.zeros(len(p), bool)
+    for i, k in idx.T: b[i], u[i] = src[k][1] and not src[k][2], src[k][2]
+    return u, b
+
 # ---- read the feed
 z = zipfile.ZipFile(GTFS); rd = lambda f: csv.DictReader(io.TextIOWrapper(z.open(f), 'utf-8-sig'))
 routes = {r['route_id']: r for r in rd('routes.txt')}
@@ -99,7 +119,12 @@ for rid, lines in chosen.items():
         for d, g in lines:
             m = max(2, int(g.length / 30) + 1)
             p = shapely.get_coordinates(shapely.line_interpolate_point(g, np.linspace(0, g.length, m)))
-            y = height(p[:, 0], p[:, 1]) + 0.3
+            u, b = road_flags(p)
+            y = height(p[:, 0], p[:, 1])
+            h = ndimage.median_filter(np.clip(hag(p[:, 0], p[:, 1]), 0, 60), 5)
+            y = y + np.where(b & ~u, h, 0)
+            y = np.where(u, np.maximum(y - 9, 0), y)
+            y = ndimage.gaussian_filter1d(y, 1.6, mode='nearest') + 0.3
             flat = [v for i in range(m) for v in (int(round(p[i, 0])), int(round(-p[i, 1])), round(float(y[i]), 1))]
             bus.setdefault(rid, []).append([int(d)] + flat)
         continue
