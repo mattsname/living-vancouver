@@ -47,8 +47,10 @@ SPEC = {
                             note='a sphere truncated a fifth up, not a dome; it sits at the '
                                  'north end of a low polygonal base, overhanging the water'),
     'bc-place':        dict(kind='building', mat='structure', size=(233, 193, 83),
-                            lon=-123.11201, lat=49.27670, bearing=141,
-                            note='cable-supported retractable roof, masts to 83 m'),
+                            lon=-123.11201, lat=49.27670, bearing=51,
+                            replaces='BC Place',
+                            note='36 masts raked outward round a domed membrane; bowl to 42 m, '
+                                 'roof 50-71 m, mast tips 82.5 m. The splay is the silhouette'),
     'canada-place':    dict(kind='building', mat='structure', size=(523, 109, 95),
                             lon=-123.11135, lat=49.28862, bearing=62,
                             replaces='Canada Place',

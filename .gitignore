@@ -26,3 +26,5 @@ __pycache__/
 # reference photographs are somebody else's copyright; the models they inform are not
 tools/bake/models/reference/*
 !tools/bake/models/reference/README.md
+# Blender's rolling backup of the previous save
+*.blend1

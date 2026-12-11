@@ -1,5 +1,15 @@
 [
  {
+  "file": "bc-place.obj",
+  "lon": -123.11201,
+  "lat": 49.2767,
+  "bearing": 51,
+  "kind": "building",
+  "material": "structure",
+  "z": "ground",
+  "replaces": "BC Place"
+ },
+ {
   "file": "canada-place.obj",
   "lon": -123.11135,
   "lat": 49.28862,
