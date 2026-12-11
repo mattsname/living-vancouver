@@ -375,6 +375,26 @@ for (nm, kind), parts in _by_name.items():
 log('spans with a superstructure', len(SPANS),
     sorted({k for _, k in SPANS}) if SPANS else '')
 
+# Hand-authored OBJ models, placed by anchor and bearing. A generator works from a formula and
+# a formula will not match a real structure, so where one of these exists it wins: a model that
+# names a bridge in "replaces" suppresses that bridge's generated superstructure entirely.
+import models as _models
+
+
+def model_base(md, ax, an):
+    """Where the model's own z=0 sits in the world."""
+    m = md['z_mode']
+    if m == 'ground':
+        return float(height(np.array([ax]), np.array([an]))[0])
+    if m == 'sea':
+        return 0.0
+    try:
+        return float(m)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+
 # ------------------------------------------------------------------ mesh helpers
 class Mesh:
     def __init__(s): s.v = []; s.a = []; s.i = []; s.n = 0
@@ -580,6 +600,14 @@ def ground_tile(tx, ty):
     for (nm, kind), (sp, sz, mx, mn, sw) in SPANS.items():
         if x0 <= mx < x0 + TILE and n0 <= mn < n0 + TILE:
             superstructure(st, sp, sz, height(sp[:, 0], sp[:, 1]), kind, sw)
+    # hand-authored structures (bridges, infrastructure), in the tile holding their anchor
+    for md in MODELS:
+        if md['kind'] != 'structure': continue
+        ax, an = md['anchor']
+        if not (x0 <= ax < x0 + TILE and n0 <= an < n0 + TILE): continue
+        v = md['xyz']; base = model_base(md, ax, an)
+        V = np.column_stack([v[:, 0], v[:, 1], v[:, 2] + base, np.zeros(len(v))])
+        st.add(V, np.tile([md['mat'], 128, 0, 0], (len(V), 1)), md['idx'].reshape(-1))
     S_ = {**secs('b', base, x0 + 500, n0 + 500), **secs('o', ov_, x0 + 500, n0 + 500), **secs('s', st, x0 + 500, n0 + 500), **secs('w', wa, x0 + 500, n0 + 500)}
     if not S_: return None
     write(f'{OUT}/g/{tx}_{ty}.bin', {}, S_)
@@ -625,6 +653,14 @@ def far_tile(tx, ty):
 # ------------------------------------------------------------------ buildings
 LIMIT = area_box(ONLY) if ONLY in AREA_BOXES else box(X0, N0, X1, N1)
 STY = {k: i for i, k in enumerate(['wood', 'brick', 'brownstone', 'stone', 'concrete', 'glass', 'industrial', 'civic', 'structure', 'modern'])}
+
+MODELS = _models.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models'),
+                      fwd, MAT.get, lambda s_: STY.get(s_), log)
+for _m in MODELS:
+    if _m['replaces']:
+        for _k in [k for k in SPANS if k[0] == _m['replaces']]:
+            del SPANS[_k]
+            log(f'  {_m["name"]} replaces the generated {_k[0]}')
 # Reading structures straight off the LiDAR surface, for the port's unmapped industry.
 #
 # The gate is veg5.npy, Metro Vancouver's land cover, used as a negative filter: extrude the
@@ -917,6 +953,17 @@ def building_tile(tx, ty):
                 B.add(v, z0, sty, r, t, z0 + top_h, ox, on, 0)
                 emit_mid(p, z0, z0 + top_h, sty, r)
             mask[10:510, 10:510] |= band > 0
+    # hand-authored building models go into the building mesh, so they take the same shading,
+    # windows and night lighting as every other building rather than reading as terrain
+    for md in MODELS:
+        if md['kind'] != 'building': continue
+        ax, an = md['anchor']
+        if not (x0 <= ax < x0 + TILE and n0 <= an < n0 + TILE): continue
+        v = md['xyz']; base = model_base(md, ax, an)
+        V = np.column_stack([v[:, 0], v[:, 1], v[:, 2] + base])
+        top = float(V[:, 2].max())
+        B.add(V, base, md['mat'], rnd01(ax, an), md['idx'].reshape(-1), top, ox, on)
+        rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, md['name'])
     out = None
     if B.n:
         nl = [''] * (len(names) + 1)
