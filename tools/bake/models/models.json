@@ -20,6 +20,36 @@
   "replaces": "Canada Place"
  },
  {
+  "file": "dominion-building.obj",
+  "lon": -123.10967,
+  "lat": 49.28296,
+  "bearing": 195,
+  "kind": "building",
+  "material": "brick",
+  "z": "ground",
+  "replaces": ""
+ },
+ {
+  "file": "harbour-centre.obj",
+  "lon": -123.11191,
+  "lat": 49.28468,
+  "bearing": 44,
+  "kind": "building",
+  "material": "concrete",
+  "z": "ground",
+  "replaces": ""
+ },
+ {
+  "file": "marine-building.obj",
+  "lon": -123.1171,
+  "lat": 49.28751,
+  "bearing": 23,
+  "kind": "building",
+  "material": "stone",
+  "z": "ground",
+  "replaces": ""
+ },
+ {
   "file": "science-world.obj",
   "lon": -123.10364,
   "lat": 49.27341,
@@ -28,5 +58,15 @@
   "material": "structure",
   "z": "ground",
   "replaces": "Science World"
+ },
+ {
+  "file": "sun-tower.obj",
+  "lon": -123.10847,
+  "lat": 49.28098,
+  "bearing": 217,
+  "kind": "building",
+  "material": "stone",
+  "z": "ground",
+  "replaces": ""
  }
 ]
