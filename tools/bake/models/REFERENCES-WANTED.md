@@ -98,6 +98,45 @@ there is a case this matters more than any downtown tower.
 
 ---
 
+---
+
+## Also on your list, measured and waiting
+
+These were named earlier and are not in the priority list above, with a reason each.
+
+| landmark | measured | what I would want | why it is lower |
+|---|---|---|---|
+| **Pacific Centre** | 492 × 79 m, 147 m, 225° | an aerial showing which part is tower and which is the block | the footprint is a whole city block including the Art Gallery; it needs splitting into pieces before any model makes sense |
+| **Museum of Vancouver / Space Centre** | 89 × 89 m, 26 m, Vanier Park | an elevation of the crab-and-cone roof | low enough that it reads as a shape only from close in, and the demo rarely flies there |
+| **Vancouver Aquarium** | not separately named in either source | an aerial outline | Stanley Park's buildings are mostly unnamed in Overture and OSM; without a footprint there is nothing to anchor a model to |
+| **777 Hornby** (the one tagged for 777 Dunsmuir) | 75 × 36 m, 76 m | — | a plain rectangular tower; a box is the correct answer |
+| **Alberni by Kengo Kuma** | 37 × 37 m, 139 m, 315° | an elevation showing the scooped corners | the batch build produced a plain column; the scoops are subtle and may not survive at 600 m |
+| **Bentall 1–5** | 38–76 m wide, 74–144 m | — | five rectangular towers; boxes are right |
+| **Cathedral Place** | 53 × 33 m, 121 m | an elevation of the crown | it has a chateau-ish copper top that a box misses, but it is hemmed in by taller neighbours |
+
+## The other bridges
+
+Lions Gate, the Ironworkers and the Second Narrows rail bridge are above the line. The rest
+carry a generated superstructure already, or correctly carry none:
+
+| bridge | length | what it has now |
+|---|---:|---|
+| Alex Fraser | 4,302 m | cable-stayed, generated. OSM mistags it as suspension; corrected in STRUCTURE_FIX |
+| Port Mann | 4,108 m | cable-stayed, generated |
+| Golden Ears | 4,759 m | cable-stayed, generated |
+| Pattullo | — | tagged arch, generated |
+| Granville | 2,928 m | tagged beam: a deck is a beam bridge, so nothing is missing |
+| Burrard | — | tagged beam. Its art deco galleries and piers are not modelled, and it is the one beam bridge where that is a real loss |
+| Cambie, Oak St, Knight St, Queensborough | — | beam, correctly plain |
+| Dunsmuir and Georgia Viaducts | 1,944 m | beam, correctly plain |
+
+**Burrard Bridge** is the one worth adding to the list if you want another: it is tagged `beam`,
+so the generator leaves it as a bare deck, but it has concrete galleries at the piers and a
+pair of towers that are genuinely part of the skyline from False Creek. An elevation of one
+pier would be enough.
+
+---
+
 ## What makes a reference useful
 
 - **Several angles beat one perfect shot.** A silhouette from distance plus something closer
