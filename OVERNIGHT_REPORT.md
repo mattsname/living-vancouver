@@ -1,8 +1,33 @@
 # Overnight, 15–16 December 2026
 
 Worktree `/Users/lng32/lv-geometry`, branch `overnight/geometry`. Nothing pushed, nothing
-deployed, nothing written into `~/living-vancouver` or `.geo`. Twelve commits on top of
-`vancouver-phase1`.
+deployed, nothing written into `~/living-vancouver` or `.geo`. Twelve commits cherry-picked
+from the port repo and ten of my own on top of `vancouver-phase1`.
+
+```
+16b008d  Put the towers, cables and trusses back on the bridges        ) the twelve
+15c1688  Put the buses on the bridge deck instead of in the water      ) brought across
+38a65cc  Let a hand-made model stand in for a generated one            ) from the port
+a214522  Model Science World and Canada Place by hand                  ) repo, in order
+1f94a89  Model BC Place: a crown of raked masts, not a box             )
+b63f764  List the landmarks a box gets wrong                           )
+c181b63  Build landmarks in batches, and keep only the ones that earn it
+3781425  Say which references are actually wanted, and what each answers
+b39d440  Account for the rest of the landmarks, including the ones to skip
+9715588  Stop a model's base height from eating the ground under it
+028c5ed  Build thirteen landmarks, and a way to read a real plan
+27721ab  Write down which landmarks are done and what is still wanted
+
+503cd87  Read a downtown roof as tiers, not as one number              ) mine
+cf6198d  Do not track the .geo symlink
+ccdcc2d  List the buildings standing in the water, and a way to say which are wrong
+8fc90d9  Hold the new pieces to a test, including the one that stays on localhost
+6abc726  Write down the new sources and how the toolkit is run
+18b9495  Check the massing tiles decode with the city's own decoder
+017fefc  Draw the two massings side by side, and fix what the drawing showed
+4fe51a5  Draw the over-water footprints on the orthophoto, so somebody can judge them
+98327cc  Read a roof as tiers inside the bake, behind BAKE_TIERS=1
+```
 
 ---
 
