@@ -108,6 +108,26 @@ Written up in full where they live, because the wrong version of each looks reas
   corrugated and the tile cost 3.5x the triangles instead of 1.46x. Looking at `draw.py` is what
   found it; no number in `compare.json` said anything was wrong.
 
+## Looking at both cities at once
+
+Two dev servers over the same code, each pointed at a different bake:
+
+```sh
+BAKE_JOBS=2 .geo/venv/bin/python tools/bake/bake.py .work/geo web/public/city phase1
+BAKE_TIERS=1 BAKE_JOBS=2 .geo/venv/bin/python tools/bake/bake.py .work/geo .work/city-tiers phase1
+for d in web/public/city .work/city-tiers; do
+  .geo/venv/bin/python tools/bake/shore.py .work/geo $d
+  .geo/venv/bin/python tools/bake/codec.py $d
+done
+
+npx vite --config web/vite.config.ts --port 5180 &                      # as baked now
+CITY_DIR=.work/city-tiers npx vite --config web/vite.config.ts --port 5181 &   # tiers
+```
+
+`CITY_DIR` is the only thing that differs; it resolves against the repository root and the
+server prints which city it is serving on startup. The URL hash is `#x,z,dist,az,tilt`, so the
+same hash on both ports is the same camera.
+
 ## Wiring it into the bake
 
 Not done, on purpose — it is a full-city rebuild and a decision about what the city should look
