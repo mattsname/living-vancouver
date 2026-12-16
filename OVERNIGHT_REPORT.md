@@ -246,6 +246,47 @@ Across the tile, **103 of 278 footprints have building parts the bake has never 
 That means there are two possible fixes, and reading the surface is the better one: it also
 covers the 4 buildings with no parts, and the ones with no Overture height at all.
 
+### From the point cloud, once the tile was in hand
+
+`MASSING_LAS=~/Downloads/491000_5459000/491000_5459000.las` — 14,686,882 class 6 points out of
+that tile, rasterised at 1 m. All six buildings in the block are read from it; the registry's
+`surface` column says so per row, and a footprint off the tile's edge would fall back to the
+rasters.
+
+| | 2 m rasters | class 6 at 1 m |
+|---|---|---|
+| Park Place | 3 tiers, 17.6 / 109.0 / **140.4** | 3 tiers, 16.9 / 108.5 / **140.1** |
+| Cathedral Place | 2 tiers, 59.9 / 116.4 | **1 tier**, 116.4 |
+| Christ Church Cathedral | 16.5 | 15.3 |
+| Bill Reid Gallery | 22.6 | 19.6 |
+| HY's Steakhouse | 15.5 | 10.0 |
+| *(unnamed)* | 16.5 | 15.3 |
+
+![the two readings](docs/massing/block-raster-vs-class6.png)
+
+Every top comes in a little lower, which is right: `hag2` is the highest return of *any* class,
+so it sits on the antenna and the vent; class 6 is the building. Park Place, the case the trial
+exists for, is unchanged at three tiers and 140 m.
+
+**Cathedral Place losing its shoulder is the interesting one**, and it exposes a real property
+of the clustering. `GAP = 6 m` on sorted heights is **density-dependent**: more samples means
+smaller gaps between them. Measured on that footprint —
+
+```
+2 m rasters,   399 samples: largest gaps 22.4 m at 35 m, 12.5 at 23, 8.8 at 60, 8.6 at 73
+class 6 @1 m, 1686 samples: largest gaps 36.0 m at 18 m,  4.5 at 76,  4.1 at 65,  3.9 at 54
+```
+
+Both agree on the one real gap — the podium/tower break. But the 2 m reading has two more gaps
+above 6 m between 50 and 120, and the 1 m reading's largest in that whole range is 4.5. The
+shoulder at 59.9 was a sampling artefact of the sparser grid; with four times the samples the
+tower is continuous, which is what a tapered tower with a chateau roof should be.
+
+So the denser source gives the better answer here. It also means **tier counts move when the
+resolution does**, which is worth knowing before this is turned on everywhere. The fix, if it
+is wanted, is to make GAP relative to the local sample spacing rather than an absolute 6 m —
+not done, because it would invalidate every number in this report and needs its own pass.
+
 ### How the tiers are found
 
 `tools/massing/tiers.py`. Per footprint:
