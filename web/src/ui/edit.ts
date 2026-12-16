@@ -116,8 +116,18 @@ export class EditMode {
     this.cv.style.width = innerWidth + 'px'; this.cv.style.height = innerHeight + 'px';
   }
 
+  /** A plain left drag draws. Anything else is the camera's.
+   *
+   *  Drawing and panning are both left drags, so one of them has to give. Taking every left
+   *  drag was the first version and it trapped the mode: edit mode on meant the city could no
+   *  longer be moved, and the only way to reach the next building was to leave, fly, come
+   *  back. Letting a modifier through costs a key and keeps the camera reachable -- shift,
+   *  alt, cmd or the right button all still rotate, and the wheel still zooms. Panning is the
+   *  one thing that still wants shift+E first, which is why the panel says so.
+   */
   private down(e: PointerEvent) {
     if (!this.on || e.button !== 0 || e.target !== this.canvas) return;
+    if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
     e.stopPropagation(); e.preventDefault();      // the camera must not also take this drag
     this.drawing = true; this.pts = [[e.clientX, e.clientY]];
   }
@@ -192,7 +202,8 @@ export class EditMode {
     }
     this.note.textContent = this.found.length
       ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected · ${this.removals.length} already in removals.json`
-      : `Drag to draw a ${this.shape}. ${this.removals.length} already in removals.json.`;
+      : `Drag to draw a ${this.shape}. Right-drag or shift+drag still turns the city; `
+        + `shift+E to leave and pan. ${this.removals.length} already in removals.json.`;
     this.list.replaceChildren(...this.found.slice(0, 14).map((f) =>
       h('li', { class: f.key ? '' : 'nokey' }, h('b', {}, f.name || '(unnamed)'),
         h('span', {}, f.key ? `${f.key} · ${Math.round(f.top - f.base)} m` : 'no key — a hand-made model, or a tile baked before keys'))));

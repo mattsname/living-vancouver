@@ -54,25 +54,43 @@ def _mercator(lon, lat):
 
 
 GRID = 500.0           # m: patches are snapped to this, so neighbours share one fetch
+MARGIN = 300.0         # m of overlap on each side, so a building near a grid line is still in
+# Metres per pixel. This only ever feeds a median over a few hundred samples inside one roof,
+# so going finer buys very little and costs a great deal. Measured over seven downtown
+# buildings against 0.5 m/px, which is what this used to be:
+#
+#   1 m/px   worst single channel off by 9 of 255, most by 1 to 6
+#   2 m/px   worst off by 25 of 255 -- the Marine Building, whose stepped art deco crown is
+#            small and dark enough that the sample lands on a different mix of it
+#
+# 1 m it is. At 0.5 m a phase 1 bake had fetched 288 MB of PNG before it was a fifth of the way
+# through; a quarter of the pixels is a quarter of that.
+RES = float(os.environ.get('MASSING_ORTHO_RES') or 1.0)
 _MEM = {}
 
 
-def patch_for(bounds, res=0.5):
-    """The patch covering a footprint, snapped to a GRID-metre square.
+def patch_for(bounds, res=None):
+    """The patch covering a footprint: the GRID square its centre falls in, plus MARGIN.
 
-    Per-footprint patches were the first version and meant one HTTP request per building: fine
-    for a block of six, 500 requests for a tile, all of them overlapping. Snapping to a grid
-    means a tile costs four fetches and the cache actually hits.
+    Three versions of this. One patch per footprint meant an HTTP request per building, which
+    is fine for a block of six and 500 requests for a tile. Snapping the footprint's own box to
+    the grid fixed that but keyed on which squares it *touched*, so a building lying across a
+    grid line asked for a 1000 m patch of its own and a downtown tile still wanted eighteen
+    fetches rather than four.
+
+    The centre decides, and the margin covers the overhang: 300 m each way means a footprint is
+    inside its own patch unless it is more than 600 m across, and the one building in the frame
+    that big is Canada Place, which is drawn from a model and never asks.
     """
     x0, n0, x1, n1 = bounds
-    gx = np.floor(x0 / GRID) * GRID
-    gn = np.floor(n0 / GRID) * GRID
-    # a footprint can straddle the grid line; widen to whichever squares it touches
-    gx1 = (np.floor(x1 / GRID) + 1) * GRID
-    gn1 = (np.floor(n1 / GRID) + 1) * GRID
-    key = (gx, gn, gx1, gn1, res)
+    cx, cn = (x0 + x1) / 2, (n0 + n1) / 2
+    gx = np.floor(cx / GRID) * GRID
+    gn = np.floor(cn / GRID) * GRID
+    res = res or RES
+    key = (gx, gn, res)
     if key not in _MEM:
-        _MEM[key] = patch((gx, gn, gx1, gn1), res=res, pad=0.0)
+        _MEM[key] = patch((gx - MARGIN, gn - MARGIN, gx + GRID + MARGIN, gn + GRID + MARGIN),
+                          res=res, pad=0.0)
     return _MEM[key]
 
 
@@ -118,7 +136,7 @@ def sample(rgb, x0, n1, mpp, pts):
     return rgb[r, c]
 
 
-def roof_colour(bounds, poly, n=400, seed=0):
+def roof_colour(bounds, poly, n=400, seed=0, res=None):
     """A representative roof colour for one polygon, as (r, g, b) 0-255, or None.
 
     The median of points scattered inside the polygon, not the mean: a roof carries plant, vents
@@ -138,6 +156,6 @@ def roof_colour(bounds, poly, n=400, seed=0):
         pts = np.asarray(shapely.get_coordinates(shapely.centroid(p)))
         if not len(pts):
             return None
-    rgb, ox, on, mpp = patch_for(bounds)
+    rgb, ox, on, mpp = patch_for(bounds, res=res or RES)
     c = sample(rgb, ox, on, mpp, pts)
     return tuple(int(v) for v in np.median(c, axis=0))
