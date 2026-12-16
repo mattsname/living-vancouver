@@ -2,7 +2,7 @@
 
 Worktree `/Users/lng32/lv-geometry`, branch `overnight/geometry`. Nothing pushed, nothing
 deployed, nothing written into `~/living-vancouver` or `.geo`. Twelve commits cherry-picked
-from the port repo and ten of my own on top of `vancouver-phase1`.
+from the port repo and twelve of my own on top of `vancouver-phase1`.
 
 ```
 16b008d  Put the towers, cables and trusses back on the bridges        ) the twelve
@@ -27,7 +27,13 @@ ccdcc2d  List the buildings standing in the water, and a way to say which are wr
 017fefc  Draw the two massings side by side, and fix what the drawing showed
 4fe51a5  Draw the over-water footprints on the orthophoto, so somebody can judge them
 98327cc  Read a roof as tiers inside the bake, behind BAKE_TIERS=1
+e05e3c3  Show the two cities side by side
+f7db55b  Make the edit-mode drag reach the edit mode
 ```
+
+Everything was measured on this machine tonight; where a number is in this report it came out
+of a file in `.work/`, not out of my head. `npm test` is 54 passing, `npm run build` is clean,
+and the city has been baked twice and flown through both ways.
 
 ---
 
@@ -40,6 +46,7 @@ ccdcc2d  List the buildings standing in the water, and a way to say which are wr
 | **Biggest finding** | The city draws most of downtown's towers as their own podiums. Overture gives Granville Square 15 m, Jameson House 10 m, the Fairmont Hotel Vancouver 15 m, Park Place 25 m — and Overture wins over the LiDAR in `bake.py`. 17 buildings on tile `0_0` are at least 40 m taller than the city draws them; 13 of those have Overture *building parts* the bake has never read. |
 | **Shoreline** | 211 footprints over water listed, 126 kept, 85 unexplained. **Nothing removed.** `removals.json` ships empty. |
 | **Gulf Islands** | Plan written. HRDEM block `1_3` covers the islands; the bake currently reads only `2_3`, which stops at −123.54. |
+| **Shoreline tool** | Dev-only edit mode, tested end to end: five keys written to `removals.json`, Undo last, file back to empty. |
 | **Needs you** | The LiDAR point cloud and the 2022 orthophotos are both behind Cloudflare and refuse scripts — see [What needs you](#what-needs-you). |
 
 ---
