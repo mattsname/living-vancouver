@@ -1,0 +1,1 @@
+/Users/lng32/living-vancouver/.geo

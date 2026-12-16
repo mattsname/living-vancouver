@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
 const VERT = COMMON_VERT + /* glsl */ `
-attribute vec4 pos4; attribute vec4 attr; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL;
-void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=pos4.xyz*2047.9375; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); gl_Position=projectionMatrix*viewMatrix*w; }`;
+attribute vec4 pos4; attribute vec4 attr; attribute vec4 tint4; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; varying vec4 vC;
+void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=pos4.xyz*2047.9375; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); vC=tint4; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
 const FRAG = COMMON_FRAG + /* glsl */ `
-varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; uniform float uMode,uMaskLo;
+varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; varying vec4 vC; uniform float uMode,uMaskLo;
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
   REFLCLIP
@@ -27,6 +27,14 @@ void main(){
   else { wall=pick(vec3(.56,.55,.53),vec3(.64,.60,.55),vec3(.40,.38,.37),vec3(.58,.40,.31),r); roof=vec3(.52,.51,.49); fh=3.4; ww=2.1; wf=.6; wfh=.62; glass=.35; }
   if(tint==2){ wall=vec3(.13,.21,.30); fh=3.8; ww=1.5; wf=.97; wfh=.9; glass=1.; }
   if(tint==9){ wall=vec3(.84,.84,.82); roof=vec3(.80,.80,.78); }
+  ${'' /* a measured colour, where the bake had one. alpha is how far to trust it: 0 means
+         nothing was measured, which is also what the attribute reads as on a tile baked
+         before tools/massing, so those keep the palette unchanged. The roof gets most of it --
+         it is read straight off the orthophoto and is the face a camera over a city sees --
+         and the wall only a little, because the wall still has to carry window bands and
+         floor lines that a flat colour would wash out. */}
+  if(vC.a>.002){ vec3 mc=vC.rgb*vC.rgb; ${'' /* sRGB to something nearer linear, cheaply */}
+    roof=mix(roof,mc,min(vC.a*1.25,.85)); wall=mix(wall,mc,vC.a*.42); }
   wall=mix(vec3(dot(wall,vec3(.333))),wall,.92); wall*=.92+.18*r3;
   float up=N.y, spec=0.; vec3 alb; vec3 emit=vec3(0.); float ao=1.;
   if(up>.32){ alb=roof*(.9+.2*r3); float pitched=1.-smoothstep(.93,.985,up); alb*=.94+.1*noise(vP.xz*.07+r);
@@ -77,7 +85,11 @@ void main(){
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 export function buildingMaterial(far: boolean) {
-  return new THREE.ShaderMaterial({ uniforms: { ...U, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+  // tiles baked before tools/massing carry no `c` section and so never bind tint4; without a
+  // default the attribute reads as (0,0,0,1) and every one of them would come out grey
+  m.defaultAttributeValues = { ...(m.defaultAttributeValues || {}), tint4: [0, 0, 0, 0] };
+  return m;
 }
 
 /** Depth-only material used by the shadow pass for static meshes. */

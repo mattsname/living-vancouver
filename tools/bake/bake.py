@@ -793,6 +793,10 @@ def landmark(nm):
     for rx, sty, tint in LANDMARKS:
         if rx.search(nm or ''): return sty, tint
     return None
+# A model with no `replaces` has no Overture building behind it and so no real name to show when
+# somebody clicks it. Its file name is the next best thing: sun-tower.obj reads better as
+# "Sun Tower" than as itself.
+def pretty(f): return re.sub(r'\.obj$', '', f).replace('-', ' ').replace('_', ' ').title()
 def rnd01(x, n): return (math.sin(x * 12.9898 + n * 78.233) * 43758.5453) % 1.0
 class BMesh:
     def __init__(s): s.p = []; s.a = []; s.i = []; s.n = 0; s.info = []
@@ -993,7 +997,21 @@ def building_tile(tx, ty):
                 emit_mid(p, z0, z0 + top_h, sty, r)
             mask[10:510, 10:510] |= band > 0
     # hand-authored building models go into the building mesh, so they take the same shading,
-    # windows and night lighting as every other building rather than reading as terrain
+    # windows and night lighting as every other building rather than reading as terrain.
+    #
+    # Three things a model used to miss that a generated building got, all of them because the
+    # model path skipped the code that hands them out:
+    #
+    #   the tint.  LANDMARKS gives Canada Place and BC Place tint 9, white structure, and the
+    #     mirror-glass towers tint 2. B.add defaults tint to 0, so every model drew in its flat
+    #     palette colour -- canada-place.obj came out the same grey as a warehouse while the
+    #     generated footprint it replaced would have been white.
+    #   the name.  rec() was passed md['name'], which is the file name. Clicking Science World
+    #     in the city said "science-world.obj". The manifest already knows the real name: it is
+    #     in `replaces`, because that is the Overture building the model stands in for.
+    #   the mid LOD.  Generated buildings call emit_mid() and so exist in the m/ mesh the city
+    #     swaps to at middle distance. Models did not, so the thirteen landmarks dropped out of
+    #     the scene at the LOD line and reappeared on the way back in.
     for md in MODELS:
         if md['kind'] != 'building': continue
         ax, an = md['anchor']
@@ -1001,8 +1019,18 @@ def building_tile(tx, ty):
         v = md['xyz']; base = model_base(md, ax, an)
         V = np.column_stack([v[:, 0], v[:, 1], v[:, 2] + base])
         top = float(V[:, 2].max())
-        B.add(V, base, md['mat'], rnd01(ax, an), md['idx'].reshape(-1), top, ox, on)
-        rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, md['name'])
+        nm = md['replaces'] or pretty(md['name'])
+        # the tint from LANDMARKS, but never the style: the manifest's `material` was chosen by
+        # whoever authored the model, looking at the building, and is the better authority. A
+        # tint is an extra the generated path would have applied on top of it.
+        lm = landmark(nm); sty, tint = md['mat'], (lm[1] if lm else 0)
+        r = rnd01(ax, an)
+        B.add(V, base, sty, r, md['idx'].reshape(-1), top, ox, on, tint)
+        rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, nm)
+        # the mid LOD gets the model's footprint as a prism, not the model: at that distance it
+        # is a few pixels wide and the point of the m/ mesh is to be cheap
+        hull = shapely.MultiPoint(V[:, :2]).convex_hull
+        if hull.geom_type == 'Polygon' and hull.area > 1: emit_mid(hull, base, top, sty, r, tint)
     out = None
     if B.n:
         nl = [''] * (len(names) + 1)

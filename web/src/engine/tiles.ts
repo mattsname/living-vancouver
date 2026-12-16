@@ -17,11 +17,15 @@ interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; 
 const SC = 32767 / 16;
 /** Free the CPU copy once the GPU has it; a lost context reloads the page. */
 function once<T extends THREE.BufferAttribute>(a: T): T { a.onUpload(function (this: any) { this.array = null; } as any); return a; }
-function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: number): THREE.BufferGeometry {
+function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: number, c?: Uint8Array): THREE.BufferGeometry {
   // normalized formats only: SSCALED/USCALED have no native D3D/Metal equivalent and get converted on the CPU
   const g = new THREE.BufferGeometry();
   g.setAttribute('pos4', once(new THREE.BufferAttribute(p, 4, true)));
   g.setAttribute('attr', once(new THREE.BufferAttribute(a, 4, true))); g.setIndex(once(new THREE.BufferAttribute(i, 1)));
+  // Measured colour, where a tile carries it: rgb and how far to trust it. Tiles baked before
+  // tools/massing have no `c` section, and the material's defaultAttributeValues reads the
+  // attribute as zero for them, which the shader takes as "nothing measured, use the palette".
+  if (c) g.setAttribute('tint4', once(new THREE.BufferAttribute(c, 4, true)));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 40 / SC, 0), r / SC);
   return g;
 }
@@ -92,7 +96,7 @@ export class City {
       if (s.wp) { const o = new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.waterFar); masked(o, 'gmask'); add(o, 4); }
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
     } else if (t.kind === 'b' || t.kind === 'm') {
-      const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; }
+      const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200, s.c), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; }
     } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); }
     else if (t.kind === 't') {
       if (s.t) {
