@@ -12,128 +12,112 @@ Priority order. Stop whenever you get bored; everything below the line still wor
 
 ---
 
-## 1. Vancouver House — the highest payoff
+## What the reference archive already answered
 
-`reference/vancouver-house/`
+Thirteen landmarks are built and in the manifest — see the Done table in `LANDMARKS.md`. Of the
+six that led this list, five are done: Vancouver House, Lions Gate, the Ironworkers, the Marine
+Building and the Fairmont. Harbour Centre is held, below.
 
-The batch build failed here. It flares the right way but the twist is invisible, which is the
-entire building.
+Three lessons from working through it, because they change what is worth asking for next.
 
-| want | why |
-|---|---|
-| **an aerial, ideally traced** — outline the base footprint in one colour and the roof outline in another | the plate rotates as it rises; I need to know how far. Two outlines on one image answers it completely |
-| an elevation from the north or west | how fast it widens, and whether the flare is even or sudden |
+**A photograph settles shape; the LiDAR settles size; neither settles plan.** The Marine
+Building's height was out by 46% and no photograph would have caught it — the LiDAR did, once
+the footprint was inset by 5 m to shake off the neighbouring tower. Conversely the Fairmont's
+roof is on a tower a third the area of its footprint, which the LiDAR says plainly and no
+elevation ever would.
 
-If you only do one thing on this list, do the traced aerial.
+**The LiDAR cannot see an overhang.** It is a surface model: one height per ground cell, the
+top one. Masking it at a series of heights to find how a tower changes shape as it rises gives
+the roof outline every time, because the roof is what the aircraft saw. This is why Vancouver
+House needed a photograph for its base triangle: the plate overhangs it, so the base is
+invisible from above by construction.
 
-## 2. Lions Gate Bridge
+**The plan is often already in the repo.** `footprint.py` dumps a named building's real
+Overture outline, rotated and centred to the OBJ contract, for a build script to extrude. That
+is strictly better than approximating a wedge or an L by hand, and it is why Hotel Europe took
+twenty minutes. Where the plan *is* the building, ask for the dump before asking for a photo.
 
-`reference/lions-gate/`
+---
 
-Currently generated from a formula: tower height is 11% of span, cables are a parabola. It
-reads approximately right and is approximately wrong.
-
-| want | why |
-|---|---|
-| an elevation of one tower, side on | the towers are portal frames with a distinctive stepped taper, not plain posts |
-| the whole bridge from Stanley Park or Prospect Point | where the cable low point sits relative to the deck, and how the side spans run down |
-
-## 3. Ironworkers Memorial
-
-`reference/ironworkers/`
-
-A cantilever through-truss. The generator draws a generic zigzag web, which is the right family
-and the wrong bridge.
-
-| want | why |
-|---|---|
-| a side elevation of the main span | cantilever trusses step down in a particular way from the piers to mid-span; the profile is the identity |
-
-## 4. Harbour Centre
-
-`reference/harbour-centre/`
-
-Kept from the batch, but my saucer is doubled — a disc and a cone stacked, which is not what
-is up there.
-
-| want | why |
-|---|---|
-| a close elevation of the top | the saucer's profile: how deep, how far it oversails the shaft, whether the underside is conical |
-
-## 5. The Butterfly
+## 1. The Butterfly
 
 `reference/the-butterfly/`
 
-The scallops do not read at all in my version.
+The scallops do not read at all in my version, and the archive's images did not settle them.
 
 | want | why |
 |---|---|
-| **a traced plan** — the lobed outline from above | how many lobes, how deep. A photograph alone leaves me guessing at both |
+| **a traced plan** — the lobed outline from above | how many lobes, how deep. A photograph alone leaves me guessing at both, and this is exactly the case `footprint.py` cannot help with, because the lobes are in the tower and the Overture polygon is the podium |
 
-## 6. Hotel Vancouver
+If you only do one thing on this list, do this one.
 
-`reference/hotel-vancouver/`
+## 2. Harbour Centre — held, not wanted
 
-My turrets came out as spikes through a lumpy roof. Worse than leaving it a box.
+`reference/harbour-centre/`
+
+My saucer is doubled: a disc and a cone stacked, which is not what is up there. It stays that
+way for now.
+
+The archive's contact sheet for this landmark is not reliable and is not to be built from. One
+of its images, `04_Harbour_Centre_08_night_HK_WCD_Wan_Chai_North_Convention_Avenue_.jpg`, is
+Hong Kong. A close elevation of the top — how deep the saucer is, how far it oversails the
+shaft, whether the underside is conical — would still fix it, from any source but that one.
+
+## 3. Sun Tower and the Dominion Building
+
+`reference/sun-tower/`, `reference/dominion-building/`
+
+Both exist as batch builds with a dome stuck on top. Both are better than a box and worse than
+they should be: the domes are hemispheres, and the Sun Tower's is a ribbed cupola on a drum.
 
 | want | why |
 |---|---|
-| an elevation showing the full roof | pitch, where the turrets actually sit, how much of the height the roof takes |
+| a close elevation of either crown | the drum under the dome, and how far the cornice below it oversails |
+
+Low priority. They are 76 m and 50 m in a city of 200 m towers.
 
 ---
 
 ## Below the line — nice, not needed
 
-**Marine Building** (`reference/marine-building/`) — an elevation would tell me where the
-setbacks actually fall. Mine are evenly spaced, which is a guess; the real ones are not.
-
-**Second Narrows Rail Bridge** (`reference/second-narrows-rail/`) — a vertical-lift truss,
-untagged in OSM and drawn as a plain truss. One elevation showing the lift towers would fix it.
-
 **Deltaport cranes** (`reference/deltaport/`) — a side elevation of one gantry crane. The
 terminal currently reads as banded LiDAR, which is honest but impressionistic. For a port demo
-there is a case this matters more than any downtown tower.
+there is a case this matters more than any downtown tower, and it is the strongest remaining
+item on this page by that measure.
 
 **Westshore stackers** (`reference/westshore/`) — the 70 m shiploaders, side on.
 
----
+**Alberni by Kengo Kuma** — an elevation showing the scooped corners. The batch build produced
+a plain column. The scoops may not survive at 600 m.
+
+**Cathedral Place** — an elevation of the crown. It has a château-ish copper top that a box
+misses, but it is hemmed in by taller neighbours.
+
+**Pacific Centre** — an aerial showing which part is tower and which is block. The footprint is
+a whole city block including the Art Gallery; it needs splitting into pieces with their own
+anchors before any model makes sense. Same problem as the Fairmont, one size up.
 
 ---
 
-## Also on your list, measured and waiting
+## The bridges
 
-These were named earlier and are not in the priority list above, with a reason each.
+| bridge | what it has now |
+|---|---|
+| Lions Gate | **modelled** — towers and cables, deck from the bake |
+| Ironworkers Memorial | **modelled** — a deck cantilever truss, steel below the roadway |
+| Second Narrows rail | **modelled** — lift towers and a camelback truss, span raised |
+| Burrard | **modelled** — galleries and through-arch over the main span |
+| Alex Fraser | cable-stayed, generated. OSM mistags it as suspension; corrected in `STRUCTURE_FIX` |
+| Port Mann, Golden Ears | cable-stayed, generated |
+| Pattullo | tagged arch, generated |
+| Granville, Cambie, Oak St, Knight St, Queensborough | beam, correctly plain — a deck is a beam |
+| Dunsmuir and Georgia Viaducts | beam, correctly plain |
 
-| landmark | measured | what I would want | why it is lower |
-|---|---|---|---|
-| **Pacific Centre** | 492 × 79 m, 147 m, 225° | an aerial showing which part is tower and which is the block | the footprint is a whole city block including the Art Gallery; it needs splitting into pieces before any model makes sense |
-| **Museum of Vancouver / Space Centre** | 89 × 89 m, 26 m, Vanier Park | an elevation of the crab-and-cone roof | low enough that it reads as a shape only from close in, and the demo rarely flies there |
-| **Vancouver Aquarium** | not separately named in either source | an aerial outline | Stanley Park's buildings are mostly unnamed in Overture and OSM; without a footprint there is nothing to anchor a model to |
-| **777 Hornby** (the one tagged for 777 Dunsmuir) | 75 × 36 m, 76 m | — | a plain rectangular tower; a box is the correct answer |
-| **Alberni by Kengo Kuma** | 37 × 37 m, 139 m, 315° | an elevation showing the scooped corners | the batch build produced a plain column; the scoops are subtle and may not survive at 600 m |
-| **Bentall 1–5** | 38–76 m wide, 74–144 m | — | five rectangular towers; boxes are right |
-| **Cathedral Place** | 53 × 33 m, 121 m | an elevation of the crown | it has a chateau-ish copper top that a box misses, but it is hemmed in by taller neighbours |
+Two left, and neither is a reference problem:
 
-## The other bridges
-
-Lions Gate, the Ironworkers and the Second Narrows rail bridge are above the line. The rest
-carry a generated superstructure already, or correctly carry none:
-
-| bridge | length | what it has now |
-|---|---:|---|
-| Alex Fraser | 4,302 m | cable-stayed, generated. OSM mistags it as suspension; corrected in STRUCTURE_FIX |
-| Port Mann | 4,108 m | cable-stayed, generated |
-| Golden Ears | 4,759 m | cable-stayed, generated |
-| Pattullo | — | tagged arch, generated |
-| Granville | 2,928 m | tagged beam: a deck is a beam bridge, so nothing is missing |
-| Burrard | — | tagged beam. Its art deco galleries and piers are not modelled, and it is the one beam bridge where that is a real loss |
-| Cambie, Oak St, Knight St, Queensborough | — | beam, correctly plain |
-| Dunsmuir and Georgia Viaducts | 1,944 m | beam, correctly plain |
-
-**Burrard Bridge** is the one worth adding to the list if you want another: it is tagged `beam`,
-so the generator leaves it as a bare deck, but it has concrete galleries at the piers and a
-pair of towers that are genuinely part of the skyline from False Creek. An elevation of one
-pier would be enough.
+- **SkyBridge** gets no superstructure because `SPANS` keys on name, and its name is "SkyTrain
+  Expo Line", which covers 54 km of track. It needs a code fix, not a photograph.
+- **Pattullo** is absent from the OSM extract entirely.
 
 ---
 
@@ -142,10 +126,16 @@ pier would be enough.
 - **Several angles beat one perfect shot.** A silhouette from distance plus something closer
   showing how the parts meet.
 - **A trace beats a description.** Scribbling an outline over a screenshot takes ten seconds and
-  removes all ambiguity. Plan shape is the thing I cannot infer.
+  removes all ambiguity. Plan shape is the thing I cannot infer — unless `footprint.py` can read
+  it, which it can for anything whose Overture polygon is the building rather than the block.
+- **Elevations of one part beat general views of the whole.** Of the 28 landmarks in the
+  archive, the images that settled anything were almost all either a single clean elevation or a
+  view with a known dimension in it to scale against.
 - **Don't worry about quality.** A phone photo or a screenshot off a map is fine. These inform a
   model that will be looked at from 600 m.
-- **Don't bother with:** anything under about 25 m, or any plain rectangular tower. A box is the
-  correct answer for most of downtown and a reference will not change that.
+- **Don't bother with:** anything under about 25 m, any plain rectangular tower, or any
+  interior. Of the archive's rejected images, interiors were the largest single category and not
+  one of them carried massing information. A box is the correct answer for most of downtown and
+  a reference will not change that.
 
 These stay out of git — photographs are somebody's copyright and this repository ships open.

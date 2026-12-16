@@ -15,28 +15,53 @@ Heights include masts and rooftop plant. Anchors are the footprint centroid.
 
 ## Done
 
-| landmark | footprint | peak | bearing | triangles |
-|---|---|---:|---:|---:|
-| Science World | 100 × 92 | 52.4 | 65° | 3,764 |
-| Canada Place | 523 × 109 | 94.9 | 62° | 2,302 |
-| BC Place | 233 × 193 | 82.5 | 51° | 2,788 |
+Built and in the manifest. "From" says what each model's shape was settled by: LiDAR is the
+bake's own surface model, archive is the local reference photographs, plan is the real Overture
+outline read by `footprint.py`.
+
+| landmark | footprint | peak | bearing | triangles | from |
+|---|---|---:|---:|---:|---|
+| Science World | 100 × 92 | 52.4 | 65° | 3,764 | traced aerial |
+| Canada Place | 523 × 109 | 94.9 | 62° | 2,302 | archive |
+| BC Place | 233 × 193 | 82.5 | 51° | 2,788 | archive |
+| Lions Gate Bridge | 854 m | 116 | 31° | 2,392 | archive + LiDAR deck profile |
+| Ironworkers Memorial | 556 m | 55 | 359° | 3,872 | archive |
+| Marine Building | 57 × 40 | 97.2 | 23° | 218 | archive |
+| Vancouver Public Library | 148 × 79 | 94.4 | 225° | 2,628 | archive + LiDAR, 3 masses |
+| Hotel Europe | 46 × 18 | 24.8 | 273° | 176 | plan + archive |
+| Fairmont Hotel Vancouver | 81 × 78 | 112.2 | 224° | 804 | archive + LiDAR, 3 masses |
+| Second Narrows rail bridge | 184 m | 77.6 | 2° | 4,852 | archive + LiDAR |
+| Vancouver House | 89 × 48 | 157.6 | 198° | 854 | archive + LiDAR roof plate |
+| Convention Centre West | 203 × 141 | 36.7 | 113° | 1,080 | plan + archive |
+| Burrard Street Bridge | 124 m | 47.6 | 64° | 2,624 | archive + LiDAR |
+
+Three of these corrected a measurement rather than a shape, and those were the ones that
+mattered most:
+
+- **Marine Building** was specified at 143 m. That peak is the glass tower next door leaning
+  into the Overture polygon; inset the footprint 4.8 m and it is 97.2, which matches the
+  published 97.8. The model was 46% too tall.
+- **Vancouver Public Library** is three buildings in one polygon — an 85 m office tower, a 41 m
+  drum, a 31 m screen. The 94.4 m peak is the tower, so a single box is 94 m of library.
+- **Fairmont Hotel Vancouver**'s château roof sits on a 26 × 57 m tower, not on the 80 × 78 m
+  footprint. Putting it on the footprint is what made the first attempt a lumpy roof with four
+  spikes through it.
+
+And one corrected an operation: **Vancouver House** does not twist. Its plate changes shape,
+triangle to quadrilateral, over the bottom 40%, then runs straight. Rotating a constant plate
+produces a sheared box, which is why the batch model's "twist" was invisible — there was none.
 
 ---
 
 ## Tier 1 — the shape is the landmark
 
-These read wrong today. A box tells you nothing about any of them.
+What is left of it. Everything else from this tier is in the Done table above.
 
 | landmark | footprint | peak | bearing | anchor | what a box misses |
 |---|---|---:|---:|---|---|
-| **Vancouver House** | 132 × 52 | 158 | 198° | `-123.13090, 49.27490` | the twist: the floor plate rotates and flares as it rises, from a triangular base to a rectangular top |
-| **Harbour Centre** | 83 × 81 | 170 | 44° | `-123.11191, 49.28468` | the saucer — a disc on a slender stem, nothing like its footprint |
-| **Marine Building** | 52 × 50 | 143 | 23° | `-123.11710, 49.28751` | art deco setbacks stepping to a crown; the silhouette is all shoulders |
-| **The Butterfly** | 84 × 40 | 172 | 134° | `-123.12662, 49.28201` | scalloped curved flanks, not a slab |
-| **Fairmont Hotel Vancouver** | 81 × 78 | 112 | 224° | `-123.12109, 49.28375` | the green copper château roof, steeply pitched with dormers |
-| **Sun Tower** | 37 × 23 | 76 | 217° | `-123.10847, 49.28098` | the domed cupola on a narrow shaft |
-| **Lions Gate Bridge** | 1,547 m span | 111 above deck | 31° | `-123.14190, 49.31181` | generated now; towers and catenary are approximated from span length |
-| **Ironworkers Memorial** | 2,449 m | 60 | 359° | `-123.02613, 49.29161` | generated now; the cantilever truss is a formula, not the bridge |
+| **The Butterfly** | 84 × 40 | 172 | 134° | `-123.12662, 49.28201` | scalloped curved flanks, not a slab. The batch build's lobes do not read at all; a traced plan would fix it in one go |
+| **Sun Tower** | 37 × 23 | 76 | 217° | `-123.10847, 49.28098` | the domed cupola on a narrow shaft. A rough version exists from the batch build and is better than a box, not better than it should be |
+| **Harbour Centre** | 83 × 81 | 170 | 44° | `-123.11191, 49.28468` | the saucer. Held: the archive's contact sheet for this landmark is unreliable and is not to be built from — one of its images is Hong Kong's Wan Chai convention district, which is how the problem was spotted |
 
 ## Tier 2 — distinctive, and visible from the water
 
@@ -44,7 +69,6 @@ Worth doing once Tier 1 is in, because the port demo looks at these across the i
 
 | landmark | footprint | peak | bearing | anchor |
 |---|---|---:|---:|---|
-| Vancouver Convention Centre West | 203 × 141 | 37 | 113° | `-123.11597, 49.28908` |
 | Rogers Arena | 167 × 122 | 98 | 127° | `-123.10884, 49.27785` |
 | Paradox Vancouver | 61 × 40 | 193 | 314° | `-123.12419, 49.28684` |
 | One Wall Centre | 45 × 22 | 155 | 272° | `-123.12555, 49.28052` |
