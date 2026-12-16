@@ -484,8 +484,9 @@ Nothing in `~/living-vancouver-port` was changed; it was read for `fetch_hrdem.p
 
 `fetch_hrdem.py`'s `sources()` hard-codes mosaic block `2_3` of EPSG:3979, with a comment that
 the port box straddles the x = −2,000,000 seam "only by 3.6 km at the south-west corner, and
-that corner is open water". The extended frame crosses that seam properly. Measured tonight,
-reading 8 m windows out of each block:
+that corner is open water". The extended frame crosses that seam properly. Measured tonight by
+reading a ~1 km window out of each block's 2 m DTM at a dozen places and counting cells that
+carry ground:
 
 | Probe | block `2_3` | block `1_3` |
 |---|---|---|
@@ -603,8 +604,11 @@ Four things, in order of how much they matter:
 2. **The far tiles are already at 98% of the coordinate budget.** Tile coordinates are int16 at
    1/16 m, so ±2,047.9 m from the tile centre. A 4 km far tile reaches ±2,000 m. There is 48 m
    of headroom. Nothing about the islands changes that, but **do not increase the far tile
-   size** to cover more ground with fewer tiles — that is the obvious optimisation and it would
-   silently clip geometry.
+   size** to cover more ground with fewer tiles — that is the obvious optimisation for an area
+   this large and it would silently clip geometry. This bit tonight, in fact: putting the
+   hand-made models into the far mesh put Lions Gate, 864 m end to end, 1,559 m from its far
+   tile's centre, which clears the budget by about 50 m. `bake.py` now drops and logs anything
+   that would clip rather than smearing it into a wall.
 
 3. **The height grid trebles.** `height.bin` is the whole frame at 31.25 m cells: 1,793 × 1,665
    today, **2,465 × 3,041** extended — 7.5 M cells, 15 MB as int16, and the same again as a
@@ -652,7 +656,8 @@ for the shoreline sheets (`docs/shoreline/*.png`). The in-city screenshots are b
    encoder this repo does not have, and the `.glb` is an interchange copy nobody streams.
 6. **Skipped `6670ee4` and the `deploy/city.env` hunk of `0344e72`** as port-only, per the
    instructions. Recorded in the cherry-pick commit message.
-7. **Did not run a full-city bake.** Only `phase1`, and only to produce the screenshots.
+7. **Did not run a full-city bake.** Only `phase1`, twice — once plain and once with
+    `BAKE_TIERS=1` — which is what the screenshots are. Three minutes each at two workers.
 8. **Ran `osm_extract.py` into the worktree, not into `.geo`.** The cherry-picked `59822aa`
    added a 16th field (`bridge:structure`) to the road tuple, and the cached
    `.geo/osm/layers.pkl` was built by the 15-field version — the bake dies at line 103 on it.
@@ -669,6 +674,10 @@ for the shoreline sheets (`docs/shoreline/*.png`). The in-city screenshots are b
     — true, and no reason for anyone to go and look.
 11. **Did not touch the 211 over-water footprints.** Instructed, and correct: the list contains a
     working port.
+12. **Baked with `BAKE_JOBS=2`, not the default 6.** Four workers were being killed on this
+    machine with Chrome holding a loaded city and the dev server running. Two is slower and
+    finishes. `bake.py`'s own comment already says memory binds before cores do; it is sized
+    for a machine doing nothing else.
 
 ---
 
@@ -701,6 +710,12 @@ for the shoreline sheets (`docs/shoreline/*.png`). The in-city screenshots are b
 
 ```sh
 cd /Users/lng32/lv-geometry
+
+# the city, both ways. BAKE_JOBS=2 if anything else is running.
+BAKE_JOBS=2 .geo/venv/bin/python tools/bake/bake.py .work/geo web/public/city phase1
+BAKE_TIERS=1 BAKE_JOBS=2 .geo/venv/bin/python tools/bake/bake.py .work/geo .work/city-tiers phase1
+#   .work/geo is this worktree's view of .geo: symlinks to everything except osm/, which holds
+#   the layers.pkl the bridge commit's 16-field road tuple needs. Nothing is written into .geo.
 
 # the massing trial, the block
 PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/build.py --area block --out .work/out
