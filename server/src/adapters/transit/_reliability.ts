@@ -157,7 +157,10 @@ export function assess(now = Date.now()): BunchFlag[] {
       const closing = trend(lead.history) - trend(follow.history);
       const projected = Math.max(0, ha - closing * Math.min(HORIZON_MS, Math.max(0, at - now)) / 1000);
       const ratio = ha / hs, proj = projected / hs;
-      const state: 'now' | 'likely' | null = ratio <= 0.34 ? 'now' : proj <= 0.34 && closing > 0.02 ? 'likely' : null;
+      // The ratio alone calls a ten-minute gap on a forty-minute headway "bunched", which is
+      // not what a rider means. A bus is bunched when it is both out of place and close: the
+      // gap has to be under six minutes as well as under a third of the booked one.
+      const state: 'now' | 'likely' | null = ratio <= 0.34 && ha <= 360 ? 'now' : proj <= 0.34 && projected <= 360 && closing > 0.02 ? 'likely' : null;
       if (!state) continue;
       out.push({
         route: lead.route!, dir: lead.dir!, stop, lead: lead.trip, follow: follow.trip,

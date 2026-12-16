@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { MPS_PER_KNOT, type AdapterContext } from '../../core/adapter.ts';
 import type { Entity } from '../../../../shared/model.ts';
+import { bcFerry } from './_bcferries.ts';
 
 /** The harbour and its approaches: [south, west, north, east].
  *  Burrard Inlet and Indian Arm, English Bay and the freighters at anchor, the mouth of the
@@ -65,6 +66,8 @@ export class Fleet {
     if (!(f.lat >= s && f.lat <= n && f.lon >= w && f.lon <= e)) return;
     const st = this.statics.get(f.mmsi) ?? {}, c = shipClass(st);
     const priv = (c.class === 'pleasure' || c.class === 'sailing' || !st.type) && !((st.length ?? 0) >= 24);
+    // a named BC Ferries ship is a scheduled service, not an anonymous passenger vessel
+    const bcf = st.name ? bcFerry(nice(st.name), f.mmsi) : undefined;
     const still = f.nav === 1 || f.nav === 5 || (f.sog ?? 0) < 0.3, knots = f.sog != null && f.sog < 102 ? f.sog : undefined;
     const hdg = f.hdg != null && f.hdg < 360 ? f.hdg : f.cog != null && f.cog < 360 && (knots ?? 0) > 0.5 ? f.cog : undefined;
     return {
@@ -73,8 +76,9 @@ export class Fleet {
       lat: f.lat, lon: f.lon, heading: hdg, speed: knots == null ? undefined : knots * MPS_PER_KNOT, t: f.t,
       expires: f.t + (still ? 60 : 12) * 60e3,
       props: {
-        class: c.class, type: c.kindName, status: f.nav != null ? NAV[f.nav] : undefined, length: st.length, beam: st.beam,
+        class: bcf ? 'ferry' : c.class, type: bcf ? 'BC Ferries vessel' : c.kindName, status: f.nav != null ? NAV[f.nav] : undefined, length: st.length, beam: st.beam,
         ...(priv ? {} : { mmsi: f.mmsi, imo: st.imo, call: st.call, dest: st.dest ? nice(st.dest) : undefined, draft: st.draught }),
+        ...(bcf ? { operator: 'BC Ferries', ferry: bcf.name, ferryRoute: bcf.route, ferryWhere: bcf.where, color: '#1f6f8c' } : {}),
       },
     };
   }

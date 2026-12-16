@@ -66,6 +66,18 @@ export function tripShape(tripId: string, dir = 'data'): TripShape | null {
   };
 }
 
+let names: Map<string, string> | null = null;
+/** The public name of a stop, so a feed never shows a reader a bare stop id. */
+export function stopName(stopId: string, dir = 'data'): string | null {
+  if (!names) {
+    names = new Map();
+    for (const s of Object.values(shapes(dir)?.shapes ?? {})) for (const st of s.stops) if (!names.has(st[0])) names.set(st[0], st[4]);
+  }
+  return names.get(stopId) ?? null;
+}
+/** The same name with the direction prefix dropped: "Eastbound Hastings St @ Main St" reads badly in a sentence. */
+export const shortStop = (stopId: string, dir = 'data') => stopName(stopId, dir)?.replace(/^(North|South|East|West)bound\s+/i, '') ?? null;
+
 /** Which shape a trip runs, without the geometry. Used by the planner and the simulator. */
 export function shapeOfTrip(tripId: string, dir = 'data') { return shapes(dir)?.trips[tripId]?.[0] ?? null; }
 export function routeInfo(routeId: string, dir = 'data') { return shapes(dir)?.routes[routeId] ?? null; }

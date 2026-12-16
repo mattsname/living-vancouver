@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { ROOT } from '../core/load.ts';
 import { CENTER } from '../../../shared/model.ts';
 import { M_LAT, M_LON } from '../../../shared/geo.ts';
+import { bunching } from '../adapters/transit/_reliability.ts';
+import { shortStop } from '../transit/shapes.ts';
 
 const T = (t: number) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Vancouver', hour: 'numeric', minute: '2-digit' });
 /** Rail lines by GTFS route_id, which is what a vehicle carries in props.route. Used to notice
@@ -70,5 +72,33 @@ export const RULES: Rule[] = [
   { id: 'bikes', run(c) {
     const b = c.entities('bikeshare').filter((e) => e.props.capacity != null), n = b.reduce((s, e) => s + (Number(e.props.bikes) || 0), 0); if (b.length < 100) return; const empty = b.filter((e) => !(Number(e.props.bikes) > 0) && Number(e.props.capacity) > 6), s = c.baseline('bikesOut', n); void n; const zone = knot(empty as any, 700) as unknown as Entity[]; if (zone.length >= 6) c.emit({ id: 'bikes-empty', kind: 'streets', text: `${zone.length} Mobi docks are empty around ${zone[0].label.split(/ at | - | \//)[0]}.`, certainty: 'observed', ...mid(zone), weight: 0.4, evidence: zone }); if (s.n > 200 && n < s.mean - 3 * s.sd) c.emit({ id: 'bikes-out', kind: 'streets', text: `About ${Math.round((s.mean - n) / 10) * 10} more Mobi bikes than usual are out on the streets.`, certainty: 'inferred', weight: 0.45, sources: ['mobi'], lat: 49.2827, lon: -123.1207 }); } },
   { id: 'whales', run(c) { for (const e of c.events('wildlife')) if (/right whale/i.test(e.title) && c.now - e.t < 36 * H) { const sh = c.entities('vessel').filter((v) => e.lat != null && distM(v.lat, v.lon, e.lat!, e.lon!) < 15000 && Number(v.props.length) > 60); c.emit({ id: 'whale:' + e.id, kind: 'nature', text: sh.length ? `${e.title.replace(/\.$/, '')}; ${plural(sh.length, 'large ship')} within 15 km.` : e.title, certainty: sh.length ? 'correlation' : 'observed', lat: e.lat, lon: e.lon, t: e.t, weight: 0.65, evidence: [e, ...sh] }); } } },
+  { id: 'bunching', run(c) {
+    // Two buses of one route closing on each other, from the stop they both still have ahead.
+    // A pair is named only once -- the lead trip is the id -- and the worst four are kept, since
+    // a busy afternoon produces a dozen and they all say the same thing.
+    const now = c.now, buses = c.entities('bus');
+    const byVehicle = new Map(buses.map((b) => [String(b.props.vehicle ?? ''), b]));
+    // Two of these at a time. On a weekday afternoon the network produces twenty, and a feed
+    // that is nothing but bus pairs has stopped being a feed. The nearest to the middle of the
+    // city win, because a pair in Langley is true and not what this view is of.
+    const flags = bunching.filter((b) => b.state === 'now' && b.eta - now < 25 * MIN)
+      .map((f) => ({ f, a: byVehicle.get(f.leadVehicle ?? '') }))
+      .filter((x): x is { f: typeof x.f; a: Entity } => !!x.a)
+      .sort((x, y) => distM(x.a.lat, x.a.lon, CENTER.lat, CENTER.lon) - distM(y.a.lat, y.a.lon, CENTER.lat, CENTER.lon))
+      .slice(0, 2);
+    for (const { f, a } of flags) {
+      const b = byVehicle.get(f.followVehicle ?? '');
+      const where = shortStop(f.stop), gap = Math.max(1, Math.round(f.headway / 60)), book = Math.round(f.scheduled / 60);
+      c.emit({
+        id: 'bunch:' + f.route + '/' + f.dir + '/' + f.lead, kind: 'transit',
+        text: `Two ${a.label.toLowerCase()} buses are ${plural(gap, 'minute')} apart${where ? ` approaching ${where}` : ''}, on a ${book}-minute headway.`,
+        certainty: 'observed', lat: a.lat, lon: a.lon, weight: 0.44 + Math.min(0.14, (book - gap) / 90),
+        evidence: b ? [a, b] : [a], expires: now + 12 * MIN,
+      });
+    }
+    const nowN = bunching.filter((x) => x.state === 'now').length, soon = bunching.filter((x) => x.state === 'likely').length;
+    const b = c.baseline('bunched', nowN);
+    if (nowN >= 4 && b.n > 120 && nowN > b.mean + 2 * b.sd) c.emit({ id: 'bunch-many', kind: 'transit', text: `${plural(nowN, 'pair')} of buses are running together across the network, more than usual${soon ? `, and ${soon} more are closing` : ''}.`, certainty: 'observed', weight: 0.5, lat: CENTER.lat, lon: CENTER.lon, sources: ['translink-trips'], expires: now + 10 * MIN });
+  } },
   { id: 'rhythm', run(c) { const d = bostonDate(c.now); const tr = c.entities('subway', 'lightrail', 'commuter', 'bus', 'silverline', 'ferry').filter((e) => c.now - e.t < 4 * MIN); if (tr.length > 300) { const full = tr.filter((e) => /STANDING|FULL|CRUSHED/.test(String(e.props.occupancy))).length; if (full >= 25) c.emit({ id: 'rush:' + d, kind: 'transit', text: `${tr.length} TransLink vehicles in service; ${full} report standing room only.`, certainty: 'observed', weight: 0.48, lat: 42.3523, lon: -71.0552, evidence: tr.slice(0, 2) }); } } },
 ];

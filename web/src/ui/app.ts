@@ -10,6 +10,7 @@ import { LAYERS, layer, layerOfEntity, layerOfEvent, saveLayers } from '../live/
 import { ago, dayKey, fDay, fTime, fWhen, h, safeUrl, svg } from './dom.ts';
 import type { Clock } from './clock.ts';
 import type { Pose } from '../engine/camera.ts';
+import type { SelectedRoute } from '../live/route.ts';
 import { DisplayOptions } from './options.ts';
 
 const I = { search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4.500 4.500', layers: 'M12 4l8 4.500-8 4.500-8-4.500zM4 13l8 4.500 8-4.500', places: 'M12 21c-4-5-6-8-6-11a6 6 0 1 1 12 0c0 3-2 6-6 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4', film: 'M4 6h16v12H4zM8 6v12M16 6v12M4 12h16', pulse: 'M3 12h4l3-7 4 14 3-7h4', x: 'M6 6l12 12M18 6L6 18', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', follow: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v4M12 17v4M3 12h4M17 12h4', feed: 'M4 6h16M4 12h16M4 18h10', moon: 'M19 14a8 8 0 1 1-9-9 6.500 6.500 0 0 0 9 9z', bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.500 2h-15zM10 20.500h4', info: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 11v5M12 8v.1', cog: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5' };
@@ -23,7 +24,7 @@ const get = (k: string, d: any) => { try { return JSON.parse(localStorage.getIte
 
 export class App {
   root = document.getElementById('ui')!; sel: Sel | null = null; private panel = h('aside', { class: 'panel', hidden: true, 'aria-label': 'Details' }); private drawer = h('section', { class: 'drawer', hidden: true }); private open = ''; private feedEl = h('ol', { class: 'feed' }); private clockEl = h('span', { class: 'clock' }); private dateEl = h('span', { class: 'date' }); private wxEl = h('span', { class: 'wx' }); private status = h('button', { class: 'status', title: 'Data sources', onclick: () => this.toggle('sources') }); private bar = h('div', { class: 'tbar' }); private toast = h('div', { class: 'toast', role: 'status' }); poi: Poi[] = []; streets: [string, number, number][] = []; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[] = []; ambient = false; private feedOpen: boolean = get('feed', innerWidth > 760 && innerHeight > 520); private panelT = 0; private lastPanel = ''; notify: boolean = get('notify', false); hood: string | null = null;
-  constructor(private en: Engine, private live: Live, private fleet: Fleet, private world: World, private clock: Clock, private hooks: { radar: () => void; drawHood: (r: [number, number][] | null) => void; plain: (on: boolean) => void }) {
+  constructor(private en: Engine, private live: Live, private fleet: Fleet, private world: World, private clock: Clock, private hooks: { radar: () => void; drawHood: (r: [number, number][] | null) => void; plain: (on: boolean) => void; route: SelectedRoute }) {
     this.opts = new DisplayOptions(en, this.panel);
     const btn = (id: string, icon: string, label: string, fn?: () => void) => h('button', { class: 'ib', id: 'b-' + id, title: label, 'aria-label': label, onclick: fn ?? (() => this.toggle(id)) }, svg(icon));
     this.root.append(h('header', { class: 'mast' }, h('h1', {}, 'Living Vancouver'), h('p', {}, this.clockEl, this.dateEl), h('p', {}, this.wxEl)),
@@ -70,12 +71,48 @@ export class App {
   renderFeed() { if (this.feedEl.hidden) return; const items = this.feedItems(), now = this.clock.now(), key = items.map((i) => i.id + i.text).join('|') + this.hood; if (key !== this.feedKey) { const had = new Set([...this.feedEl.children].map((c) => (c as any).k)); this.feedKey = key; this.feedEl.replaceChildren(...items.map((i) => { const li = h('li', { class: i.c + (had.size && !had.has(i.id) ? ' new' : '') }, h('button', { onclick: i.act }, h('time', {}, ago(now - i.t)), h('span', {}, i.text, i.sub ? h('em', {}, i.sub) : null))); (li as any).k = i.id; (li as any).ts = i.t; return li; })); if (!items.length) this.feedEl.append(h('li', { class: 'quiet' }, 'Nothing notable right now.')); } else for (const li of this.feedEl.children) { const tm = li.querySelector('time'); if (tm) tm.textContent = ago(now - (li as any).ts); } }
   // ------------------------------------------------------------ selection
   select(s: Sel | null, fly = false) {
-    this.sel = s; this.fleet.selected = s?.t === 'entity' ? s.id : null; this.world.selected = s && (s.t === 'entity' || s.t === 'event') ? s.id : null; this.world.invalidate(); this.lastPanel = ''; if (!s) { this.panel.hidden = true; if (this.en.rig.follow) this.en.rig.follow = null; return; } const p = this.where(s); if (fly && p) { const d = this.en.rig.goal.dist; this.en.rig.flyTo({ x: p[0], z: p[1], dist: Math.min(d, s.t === 'entity' && MOVING.has((this.live.entities.get(s.id)?.kind ?? 'other') as any) ? 1800 : 2600) }); if (s.t === 'entity' && this.fleet.tracks.has(s.id)) setTimeout(() => this.follow(), 60); } this.refreshPanel(true);
+    this.sel = s; this.fleet.selected = s?.t === 'entity' ? s.id : null; this.world.selected = s && (s.t === 'entity' || s.t === 'event') ? s.id : null; this.world.invalidate(); this.lastPanel = ''; this.showRoute(s); if (!s) { this.panel.hidden = true; if (this.en.rig.follow) this.en.rig.follow = null; return; } const p = this.where(s); if (fly && p) { const d = this.en.rig.goal.dist; this.en.rig.flyTo({ x: p[0], z: p[1], dist: Math.min(d, s.t === 'entity' && MOVING.has((this.live.entities.get(s.id)?.kind ?? 'other') as any) ? 1800 : 2600) }); if (s.t === 'entity' && this.fleet.tracks.has(s.id)) setTimeout(() => this.follow(), 60); } this.refreshPanel(true);
+  }
+  /** Draw the route the selected vehicle is working, and take it away again on deselect. */
+  private showRoute(s: Sel | null) {
+    const e = s?.t === 'entity' ? this.live.entities.get(s.id) ?? this.fleet.tracks.get(s.id)?.e : null;
+    const done = () => { if (this.sel === s) this.refreshPanel(true); };
+    if (!e || !MOVING.has(e.kind)) { this.hooks.route.clear(); return; }
+    // a BC Ferries ship has no trip to look up: she is identified by name and drawn on the
+    // route she usually works, which is an assignment and labelled as one
+    const fr = String(e.props.ferryRoute ?? '');
+    if (fr) { void this.hooks.route.showFerry(fr).then(done); return; }
+    const trip = String(e.props.trip ?? '');
+    if (!trip) { this.hooks.route.clear(); return; }
+    void this.hooks.route.show(trip, typeof e.props.color === 'string' ? e.props.color : null).then(done);
   }
   private where(s: Sel): [number, number] | null { if (s.t === 'entity') { const t = this.fleet.tracks.get(s.id); if (t) return [t.x, t.z]; const e = this.live.entities.get(s.id); return e ? [toX(e.lon), toZ(e.lat)] : null; } if (s.t === 'event') { const e = this.live.events.get(s.id); if (!e) return null; const v = e.props.venue ? this.world.venues.get(String(e.props.venue)) : null; return e.lat != null ? [toX(e.lon!), toZ(e.lat)] : v ? [toX(v.lon), toZ(v.lat)] : null; } if (s.t === 'obs') { const o = this.live.obs.get(s.id) ?? this.clock.pastObs.find((x) => x.id === s.id); return o?.lat != null ? [toX(o.lon!), toZ(o.lat)] : null; } return [s.x, s.z]; }
   follow() { if (this.sel?.t !== 'entity') return; const id = this.sel.id; this.en.rig.startFollow(() => this.fleet.pos(id)); if (this.en.rig.goal.dist > 5200) this.en.rig.goal.dist = 1900; this.refreshPanel(true); }
   tick(now: number) { if (now - this.panelT > 900) { this.panelT = now; this.refreshPanel(false); } if (this.ambient && now > this.cineHold && now > this.cineNext) this.cinematic(now); }
   private row(k: string, v: any) { return v == null || v === '' ? null : h('div', { class: 'row' }, h('dt', {}, k), h('dd', {}, v)); }
+  /** A stop id means nothing to a reader; the trip's own stop list names it. */
+  private stopName(rt: { stops: { id: string; name: string }[] } | null, id: string) { return rt?.stops.find((s) => s.id === id)?.name ?? id; }
+  /**
+   * How late this bus is, and whether that is a measurement or TransLink's own forecast.
+   * The colour band is the one a rider feels: five minutes behind is where a frequent service
+   * starts to be noticed, two minutes early is a bus that may have left without you.
+   */
+  private lateness(p: any) {
+    if (p.canceled) return h('div', { class: 'row' }, h('dt', {}, 'Schedule'), h('dd', {}, h('b', { class: 'late l-cancel' }, 'Trip cancelled')));
+    if (typeof p.delay !== 'number') return null;
+    const s = p.delay as number, m = Math.round(Math.abs(s) / 60);
+    const cls = s > 600 ? 'l-bad' : s > 300 ? 'l-late' : s < -120 ? 'l-early' : 'l-ok';
+    const text = Math.abs(s) < 60 ? 'on time' : s > 0 ? `${m} min behind` : `${m} min ahead`;
+    const how = p.delayBasis === 'observed' ? 'measured at the last stop it called at' : 'TransLink’s prediction for the stop ahead';
+    return h('div', { class: 'row' }, h('dt', {}, 'Schedule'), h('dd', {}, h('b', { class: 'late ' + cls, title: how }, text), h('em', { class: 'prov-tag' }, p.delayBasis === 'observed' ? ' observed' : ' estimated')));
+  }
+  private bunch(p: any) {
+    if (!p.bunching) return null;
+    const gap = typeof p.headway === 'number' ? `${Math.round(p.headway / 60)} min apart, timetable ${Math.round((p.headwayScheduled ?? 0) / 60)}` : '';
+    return h('div', { class: 'row' }, h('dt', {}, 'Bunching'),
+      h('dd', {}, h('b', { class: 'late ' + (p.bunching === 'now' ? 'l-bad' : 'l-late') }, p.bunching === 'now' ? 'Bunched now' : 'Likely within 15 min'),
+        gap ? h('em', { class: 'prov-tag' }, ' ' + gap) : null));
+  }
   private refreshPanel(force: boolean) {
     const s = this.sel; if (!s) return; let body: (Node | null)[] = []; if (s.t === 'entity') { const e = this.live.entities.get(s.id) ?? this.fleet.tracks.get(s.id)?.e; if (!e) { this.panel.replaceChildren(this.xbtn(), h('p', { class: 'gone' }, 'No longer reporting.')); return; } body = this.entity(e); } else if (s.t === 'event') { const e = this.live.events.get(s.id); if (!e) { this.select(null); return; } body = this.event(e); } else if (s.t === 'obs') { const o = this.live.obs.get(s.id) ?? this.clock.pastObs.find((x) => x.id === s.id); if (!o) { this.select(null); return; } body = this.obs(o); } else body = this.place(s);
     const keep = this.panel.querySelector('.async'); const key = body.map((b) => b?.textContent ?? '').join('¦') + (this.en.rig.follow ? 1 : 0); if (!force && key === this.lastPanel) return; this.lastPanel = key; this.panel.hidden = false; const y = this.panel.scrollTop; this.panel.replaceChildren(this.xbtn(), ...(body.filter(Boolean) as Node[])); if (keep && !force) this.panel.append(keep); else if (s.t === 'entity' || s.t === 'event' || s.t === 'place' || s.t === 'building') this.extra(s); this.panel.scrollTop = force ? 0 : y;
@@ -87,8 +124,16 @@ export class App {
   private entity(e: Entity): (Node | null)[] {
     const p = e.props as any, air = e.kind === 'aircraft' || e.kind === 'helicopter', mv = MOVING.has(e.kind), rows: (Node | null)[] = []; let title = e.label, kick = layerOfEntity(e)?.name ?? e.kind; const tr = this.fleet.tracks.get(e.id);
     if (air) { kick = p.typeName ?? p.type ?? (e.kind === 'helicopter' ? 'Helicopter' : 'Aircraft'); rows.push(p.from || p.to ? this.row('Route', [p.from, p.to].filter(Boolean).join(' → ')) : null, this.row('Altitude', p.onGround ? 'On the ground' : e.alt != null ? `${Math.round((e.alt / 0.3048) / 100) * 100} ft${p.vr > 1.5 ? ', climbing' : p.vr < -1.5 ? ', descending' : ''}` : null), this.row('Speed', e.speed ? `${Math.round(e.speed / 0.5144)} kt` : null), this.row('Heading', e.heading != null ? COMP(e.heading) : null), this.row('Callsign', p.callsign !== title ? p.callsign : null)); }
-    else if (e.kind === 'vessel') { kick = p.class ? `${p.class[0].toUpperCase()}${p.class.slice(1)} vessel` : 'Vessel'; rows.push(this.row('Status', p.status), this.row('Destination', p.dest), this.row('Speed', e.speed != null ? `${(e.speed / 0.5144).toFixed(1)} kt` : null), this.row('Length', p.length ? `${Math.round(p.length)} m` : null)); }
-    else if (mv) { kick = ({ subway: 'SkyTrain', lightrail: 'Light rail', commuter: 'West Coast Express', bus: 'Bus', silverline: 'Bus rapid transit', ferry: 'SeaBus', shuttle: 'Shuttle', amtrak: 'Intercity rail' } as any)[e.kind]; title = e.label; rows.push(this.row('Toward', p.to), this.row(STAT[p.status] ?? 'Stop', p.stop), this.row('Crowding', OCC[p.occupancy]), this.row('Car', p.vehicle), this.row('Train', p.train), this.row('Speed', e.speed ? `${Math.round(e.speed * 3.6)} km/h` : null), tr?.u === 1 ? this.row('Position', 'Underground') : null); }
+    else if (e.kind === 'vessel') {
+      kick = p.operator === 'BC Ferries' ? 'BC Ferries' : p.class ? `${p.class[0].toUpperCase()}${p.class.slice(1)} vessel` : 'Vessel';
+      rows.push(p.ferryWhere ? this.row('Usually runs', h('span', {}, String(p.ferryWhere), h('em', { class: 'prov-tag' }, ' assignment, not observed'))) : null,
+        this.row('Status', p.status), this.row('Destination', p.dest), this.row('Speed', e.speed != null ? `${(e.speed / 0.5144).toFixed(1)} kt` : null), this.row('Length', p.length ? `${Math.round(p.length)} m` : null));
+    }
+    else if (mv) {
+      kick = ({ subway: 'SkyTrain', lightrail: 'Light rail', commuter: 'West Coast Express', bus: 'Bus', silverline: 'Bus rapid transit', ferry: 'SeaBus', shuttle: 'Shuttle', amtrak: 'Intercity rail' } as any)[e.kind]; title = e.label;
+      const rt = this.hooks.route.trip && this.hooks.route.trip === String(p.trip ?? '') ? this.hooks.route.shape : null;
+      rows.push(this.row('Toward', p.to ?? rt?.headsign), this.row(STAT[p.status] ?? 'Stop', p.stop ? this.stopName(rt, String(p.stop)) : null), this.row('Crowding', OCC[p.occupancy]), this.row('Car', p.vehicle), this.row('Train', p.train), this.row('Speed', e.speed ? `${Math.round(e.speed * 3.6)} km/h` : null), tr?.u === 1 ? this.row('Position', 'Underground') : null, this.lateness(p), this.bunch(p), rt ? this.row('Route shown', `${rt.stops.length} stops · variant ${rt.shape}`) : null);
+    }
     // a dock has capacity and a name; a loose scooter has neither, only what is left in its battery
     else if (e.kind === 'bikeshare') {
       const docked = p.capacity != null || p.docks != null; kick = String(p.operator ?? (docked ? 'Bike share' : 'Scooter'));
@@ -110,6 +155,17 @@ export class App {
   private async extra(s: Sel) {
     const p = this.where(s); if (!p || s.t === 'obs') return; const box = h('div', { class: 'async' }); this.panel.append(box); const e = s.t === 'entity' ? this.live.entities.get(s.id) : null;
     if (e?.kind === 'station' && e.props.stopId) { const draw = async () => { if (!box.isConnected) return; try { const r = await fetch('/api/predictions?stop=' + encodeURIComponent(String(e.props.stopId))); if (r.ok) { const l = (await r.json()) as any[]; box.replaceChildren(h('h3', {}, 'Departures'), ...(l.length ? l.slice(0, 9).map((x) => h('div', { class: 'dep' }, h('i', { style: `--c:${/^#[0-9a-f]{3,8}$/i.test(x.color ?? '') ? x.color : '#888'}` }), h('span', {}, x.headsign ?? x.route), h('b', { class: x.basis === 'scheduled' ? 'sch' : '', title: x.basis === 'scheduled' ? 'Timetable only' : 'Predicted' }, x.status ? h('em', {}, x.status) : null, x.minutes == null ? '' : x.minutes <= 0 ? 'now' : x.minutes < 60 ? `${x.minutes} min` : fTime(x.t ?? Date.now() + x.minutes * 60000)))) : [h('p', { class: 'quiet' }, 'No departures predicted.')])); } } catch { /* shown on next refresh */ } setTimeout(draw, 30000); }; void draw(); return; }
+    // a selected ferry gets her route's timetable: the only thing about her that is publishable
+    // and not observable. Which sailing she is actually working is nowhere in any feed we read.
+    if (e?.props.ferryRoute) {
+      const r = this.hooks.route.ferry, now = this.clock.now();
+      if (r && r.route === String(e.props.ferryRoute)) {
+        box.append(h('h3', {}, 'Next sailings'), ...(r.sailings.length ? r.sailings.slice(0, 5).map((s) => h('div', { class: 'dep' }, h('i', { style: '--c:#4aa0bd' }), h('span', {}, `${s.from.replace(/ \(.*\)/, '')} → ${s.to.replace(/ \(.*\)/, '')}`), h('b', { class: 'sch', title: 'Published timetable, not a confirmed departure' }, s.minutes < 60 ? `${s.minutes} min` : fTime(s.depart)))) : [h('p', { class: 'quiet' }, 'No further sailings today.')]),
+          h('p', { class: 'note' }, `Timetable only, from the GTFS feed BC Ferries publishes through ${(r.feed.publisher || 'Trillium').replace(/[.,]\s*(Inc|Ltd|LLC)\.?$/i, '')}. The route drawn is where this ship usually runs, not a sailing she has been observed on. Live capacity and sailing status are not shown; the data sources panel says why.`),
+          ...(safeUrl(r.url) ? [h('div', { class: 'acts' }, h('a', { href: safeUrl(r.url)!, target: '_blank', rel: 'noopener noreferrer' }, 'Schedule at BC Ferries'))] : []));
+      }
+      return;
+    }
     if (e && MOVING.has(e.kind)) return; const vk = e?.kind === 'venue' ? String(e.props.venue) : null, now = this.clock.now(), evs = [...this.live.events.values()].filter((x) => (vk ? x.props.venue === vk : false)).sort((a, b) => (a.start ?? a.t) - (b.start ?? b.t)).slice(0, 8); if (evs.length) box.append(h('h3', {}, 'On here'), ...evs.map((x) => h('button', { class: 'near', onclick: () => this.select({ t: 'event', id: x.id }) }, h('span', {}, x.title), h('em', {}, x.start ? (x.props.allDay ? fDay(x.start) : fWhen(x.start, now)) : ''))));
     if (!vk && this.clock.isLive) { try { const r = await (await fetch(`/api/near?lat=${toLat(p[1]).toFixed(5)}&lon=${toLon(p[0]).toFixed(5)}&r=320`)).json(), self = 'id' in s ? s.id : ''; const l = [...r.entities.filter((x: Entity) => !MOVING.has(x.kind) && x.id !== self && ['station', 'venue', 'camera', 'gauge', 'bikeshare', 'art'].includes(x.kind)).slice(0, 4), ...r.events.filter((x: CityEvent) => x.id !== self && !['311', 'permit', 'construction', 'crash'].includes(x.kind) && (!x.end || x.end > now)).slice(0, 5)]; if (l.length && box.isConnected) box.append(h('h3', {}, 'Nearby'), ...l.map((x: any) => h('button', { class: 'near', onclick: () => this.select({ t: x.title ? 'event' : 'entity', id: x.id }, true) }, h('span', {}, x.title ?? x.label), h('em', {}, `${x.d} m`)))); } catch { /* optional */ } }
   }

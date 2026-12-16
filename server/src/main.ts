@@ -184,6 +184,16 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       if (!s) return send(req, res, { error: 'unknown trip' }, 404, 'public, max-age=300');
       return send(req, res, s, 200, 'public, max-age=86400');
     }
+    case '/api/ferry': {
+      // the line a BC Ferries ship follows and when the next one leaves. The timetable moves,
+      // so this is cached for a minute rather than a day like a bus trip.
+      const id = q.get('route') ?? '';
+      if (!/^[\w.:-]{1,24}$/.test(id)) return send(req, res, { error: 'bad route' }, 400);
+      const { ferryRoute } = await import('./transit/ferries.ts');
+      const r = await cached('f:' + id, 60000, async () => ferryRoute(id, Date.now(), process.env.DATA_DIR ?? 'data'));
+      if (!r) return send(req, res, { error: 'unknown route' }, 404, 'public, max-age=300');
+      return send(req, res, r, 200, 'public, max-age=60');
+    }
     case '/api/record': {
       if (!recorder) return send(req, res, { running: false, reason: 'RECORD=0 or the log could not be opened' });
       return send(req, res, await cached('record', 20000, async () => recorder!.status()), 200, 'public, max-age=20');
