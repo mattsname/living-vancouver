@@ -187,6 +187,64 @@ def tiers_for(fp, hag, canopy, transform, mask=None, others=None):
     return _drop_slopes(out), flags
 
 
+def selftest():
+    """The three readings this has to get right, from synthetic surfaces. No pytest in this
+    repo, so run it directly:  python tools/massing/tiers.py
+
+    Each case is a 2 m grid of heights, which is what the real thing is handed.
+    """
+    import sys
+    from rasterio.transform import Affine
+    ok = True
+
+    def case(name, hag, fp, bottom, top, most):
+        """Assert the bottom and the top, and a ceiling on how many tiers come between.
+
+        Deliberately not an exact list. What matters is that the stack starts and finishes in
+        the right place and does not fragment; which intermediate shoulders a particular
+        surface earns is a judgement the slope test makes on the geometry in front of it, and
+        pinning it exactly would make this a change detector rather than a test.
+        """
+        nonlocal ok
+        T = Affine(2, 0, 0, 0, -2, hag.shape[0] * 2)
+        ts, _ = tiers_for(fp, hag, np.zeros_like(hag), T)
+        got = [round(t['level']) for t in ts]
+        good = (bool(got) and abs(got[0] - bottom) <= 3 and abs(got[-1] - top) <= 3
+                and len(got) <= most)
+        ok = ok and good
+        print(f'  {"ok  " if good else "FAIL"} {name}: {got} '
+              f'(wanted {bottom}..{top} in at most {most} tiers)')
+
+    n = 40
+    fp = shapely.box(10, 10, 70, 70)
+
+    # a tower on a podium: the whole footprint at 20 m, the middle at 140 with noise over it
+    h = np.full((n, n), np.nan, 'f4')
+    h[5:35, 5:35] = 20.0
+    h[12:28, 12:28] = 140.0
+    h[14:16, 14:16] = 152.0                      # a lift overrun, which must not set the level
+    case('tower on a podium', h, fp, 20, 140, 2)
+
+    # A chamfered crown: a continuous slope from 90 to 140 in six 10 m steps, each one a single
+    # 2 m ring. Six groups go in. Drawn as six prisms that is a wedding cake, so the slope test
+    # has to collapse them -- but not to nothing: a 50 m chamfer spreading 12 m horizontally is
+    # fairly described by one intermediate shoulder, and the ring widens as it descends until
+    # one of them survives the erosion. Three is right. Six would be the bug.
+    h = np.full((n, n), np.nan, 'f4')
+    h[5:35, 5:35] = 20.0
+    for k, lvl in enumerate([90, 100, 110, 120, 130, 140]):
+        h[12 + k:28 - k, 12 + k:28 - k] = lvl
+    case('a chamfer is not a staircase', h, fp, 20, 140, 3)
+
+    # a flat shed: one tier, and the level is the roof not the parapet
+    h = np.full((n, n), np.nan, 'f4')
+    h[5:35, 5:35] = 8.0
+    case('a flat shed', h, fp, 8, 8, 1)
+
+    print('selftest:', 'ok' if ok else 'FAILED')
+    sys.exit(0 if ok else 1)
+
+
 def _drop_slopes(out):
     """Throw away the tiers that are a sloping wall rather than a step.
 
@@ -215,3 +273,7 @@ def _drop_slopes(out):
             continue
         keep.insert(0, t)
     return keep
+
+
+if __name__ == '__main__':
+    selftest()

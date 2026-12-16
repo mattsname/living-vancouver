@@ -1,0 +1,682 @@
+# Overnight, 15–16 December 2026
+
+Worktree `/Users/lng32/lv-geometry`, branch `overnight/geometry`. Nothing pushed, nothing
+deployed, nothing written into `~/living-vancouver` or `.geo`. Twelve commits on top of
+`vancouver-phase1`.
+
+---
+
+## The short version
+
+| | |
+|---|---|
+| **Port commits brought across** | 12 of 13. Skipped `6670ee4` (port UX) and the `deploy/city.env` hunk of `0344e72`. |
+| **Massing trial** | Built. Burrard–Hornby, W Georgia–Dunsmuir, plus the whole of tile `0_0` for numbers. |
+| **Biggest finding** | The city draws most of downtown's towers as their own podiums. Overture gives Granville Square 15 m, Jameson House 10 m, the Fairmont Hotel Vancouver 15 m, Park Place 25 m — and Overture wins over the LiDAR in `bake.py`. 17 buildings on tile `0_0` are at least 40 m taller than the city draws them; 13 of those have Overture *building parts* the bake has never read. |
+| **Shoreline** | 211 footprints over water listed, 126 kept, 85 unexplained. **Nothing removed.** `removals.json` ships empty. |
+| **Gulf Islands** | Plan written. HRDEM block `1_3` covers the islands; the bake currently reads only `2_3`, which stops at −123.54. |
+| **Needs you** | The LiDAR point cloud and the 2022 orthophotos are both behind Cloudflare and refuse scripts — see [What needs you](#what-needs-you). |
+
+---
+
+## 0. The port repo's model work
+
+`git fetch port`, then cherry-picked in order. All but one applied clean.
+
+| Commit | What | Result |
+|---|---|---|
+| `59822aa` | towers, cables and trusses back on the bridges | clean |
+| `c1a0d7a` | buses on the bridge deck, not in the water | clean |
+| `fa6406c` | a hand-made model can stand in for a generated one | clean |
+| `30d8549` | Science World and Canada Place | clean |
+| `172cca3` | BC Place | clean |
+| `5653df5` | the landmarks a box gets wrong | clean |
+| `89f89d7` | the batch model toolkit | clean |
+| `a23be2b` | which references are wanted | clean |
+| `38ba465` | the rest of the landmarks | clean |
+| `d546d80` | a model's base height no longer eats the ground | clean |
+| `0344e72` | thirteen landmarks and the plan reader | **conflict in `deploy/city.env` only** |
+| `b87a493` | landmark status docs | clean |
+
+**Skipped on purpose:** `6670ee4` ("Name it the port, and let the camera reach the port") — it
+is `web/index.html`, `camera.ts`, `main.ts` and `app.ts` renaming the city and extending the
+camera's reach, which is port UX. `bfe2c14`, `37876fe`, `6230916`, `5d496f3` and `4370af7` were
+already in this branch as equivalent commits.
+
+**The one conflict.** `0344e72` touches `deploy/city.env` to point the city download at the port
+build. Resolved by keeping ours — the commit message records it. Everything else in that commit
+(39 files, thirteen landmark models, `planlib.py`, `footprint.py`, the `plan/*.json` reader)
+came across whole.
+
+`models.json` now carries 19 models. `tools/bake/models/LANDMARKS.md` and
+`REFERENCES-WANTED.md` came with them and are the current status of that work.
+
+### A bake fix that came out of this
+
+Three things a hand-made model missed that a generated building got, now fixed in `bake.py`:
+
+- **the tint.** `LANDMARKS` gives Canada Place and BC Place tint 9 (white structure) and the
+  mirror-glass towers tint 2. The model path called `B.add` without a tint, so every model drew
+  in its flat palette colour — `canada-place.obj` came out the same grey as a warehouse.
+- **the name.** `rec()` was passed `md['name']`, the *file* name, so clicking Science World in
+  the city said `science-world.obj`. The manifest already knows the real name: it is in
+  `replaces`. Models with no `replaces` now get a name derived from the file (`sun-tower.obj` →
+  "Sun Tower").
+- **the mid LOD.** Generated buildings call `emit_mid()` and so exist in the `m/` mesh the city
+  swaps to at middle distance. Models did not, so the thirteen landmarks dropped out of the
+  scene at the LOD line and came back on the way in.
+
+The model's declared `material` is still the authority — only the tint is taken from
+`LANDMARKS`, because whoever authored the model was looking at the building.
+
+---
+
+## 1. How the bake works today — the three questions
+
+### How does the bake turn LiDAR into building geometry?
+
+**One height per footprint. No tiers.** `tools/bake/bake.py`, `building_tile()`, around line
+880:
+
+1. Overture's footprint is rasterised onto a 2 m grid and the `hag2` cells inside it are
+   collected (`hag2.npy` is height-above-ground, the highest return minus ground, from the
+   City's classified 2022 cloud).
+2. `h` = the **80th percentile** of those cells, or the **92nd** if the footprint is under
+   350 m².
+3. **If Overture states a `height`, it wins outright** — `if hgt and hgt > 2: h = float(hgt)`.
+   Otherwise `num_floors × 3.3 + 1` if that is taller than what the LiDAR said.
+4. Clamp to 2.4–260 m, extrude the footprint as one prism from the ground to `h`, sunk 3 m
+   below grade so a wall on a slope has no gap under it.
+5. Two extras: anything over 18 m and 250 m² gets a 3.2 m "plant room" box inset on the roof,
+   and small wood-frame houses (`sty == 0`, under 420 m², 4–14 m) get a gabled roof instead of
+   a flat one, with the LiDAR height read as the ridge.
+
+So: a flat-topped box per footprint, at one number, whatever shape the building is.
+
+Separately, the port's unmapped industry is read straight off the surface in 4 m height bands
+(`STRUCT_*`), which is a tiering of a sort — but it is for ground nobody has a footprint for,
+and it never touches a mapped building.
+
+### Where do building names and addresses come from?
+
+**Names: Overture's `names.primary`, and nothing else. Addresses: there are none.**
+
+`bake.py` writes a per-tile `names` list into the tile header and an `info` array of
+`[x0, n0, x1, n1, z0, top, name_index]` per pickable record. `City.pick()` in
+`web/src/engine/tiles.ts` marches a ray through those boxes and returns
+`t.names[I[k+6]]`. That is the whole of a building's identity.
+
+The consequences are worth stating plainly:
+
+- An unnamed building — most of them — is unidentifiable. Clicking it shows an empty name.
+- `fetch_overture.py` does not fetch the Overture **addresses** theme, and `osm_extract.py`
+  keeps only `t['name']` off a building, dropping `addr:housenumber` and `addr:street`.
+- The id in `pick()` was `${tile}:${index}` — the record's position in the tile. That changes
+  with the next Overture release, so there was nothing stable to write a removal against.
+  (Fixed: tiles now carry `keys`, see §2.)
+
+The trial fills this in from the City's own `property-addresses` open data: **227 of the 278
+buildings on tile `0_0` get a civic address.**
+
+### How are the hero OBJs brought in, and why no material/facade treatment?
+
+They *are* brought into the building mesh and they *do* get the facade shader. The pipeline is
+`tools/bake/models.py` → `models.json` manifest → `_load_obj` → placed by lon/lat anchor and
+compass bearing → `B.add(V, base, md['mat'], …)` in `building_tile()`. `md['mat']` is an index
+into the same `STY` palette a generated building uses, and the shader derives its window grid
+from the derivative normal and the height-above-base packed into `pos4.w` — neither of which
+cares where the geometry came from.
+
+So the honest answer to "why don't they get the same treatment" is **three specific omissions,
+not a missing system** — the tint, the name and the mid LOD, all listed in §0 above and all now
+fixed. Plus one that is by design: nine of the nineteen models declare `material: "structure"`
+or `"deckside"`, and style 8 (`structure`) sets `wf = 0.` — no windows at all. That is right for
+Canada Place's sails and BC Place's masts and wrong for nothing currently in the manifest.
+
+---
+
+## 2. The massing trial
+
+**Area:** the block bounded by Burrard Street, Hornby Street, West Georgia Street and
+Dunsmuir Street — 18,735 m², six Overture footprints.
+
+The area is derived from the four named street centrelines in the OSM extract and the
+quadrilateral through their intersections (`tools/massing/area.py`), not from a typed
+rectangle: the downtown grid is about 31° off north and a north-aligned box either clips the
+corner buildings or swallows the next block. Changing the four names moves the trial.
+
+### The registry
+
+`.work/out/registry.csv` (block) and `.work/tile00/registry.csv` (the whole of tile `0_0`,
+278 buildings). 24 columns: id, name, address, lon/lat, footprint area, whether a hand-made OBJ
+replaces it, the height the city is built with **today** and which rule decided it, Overture's
+height and floors, the tiers this pass found and where the top came from, material class and
+its source, wall and roof colour, overhang, permit, flags, notes.
+
+The block:
+
+| Building | Address | Area | City draws it at | Tiers found | Class | Roof |
+|---|---|---|---|---|---|---|
+| Park Place | 666 Burrard St | 2,831 m² | **25.0 m** (Overture) | 17.6 / 109.0 / **140.4** | glass | `#464c5d` |
+| Cathedral Place | 639 Hornby St | 1,749 m² | 116.4 m (Overture) | 59.9 / **116.4** | glass | `#bcb9b4` |
+| Christ Church Cathedral | 690 Burrard St | 926 m² | 12.7 m (Overture) | **16.5** | other | `#92979d` |
+| Bill Reid Gallery | — | 446 m² | 22.6 m (LiDAR p80) | 22.6 | concrete | `#aaa399` |
+| HY's Steakhouse | 637 Hornby St | 349 m² | 16.2 m (LiDAR p92) | 15.5 | concrete | `#887a74` |
+| *(unnamed)* | — | 143 m² | 19.5 m (LiDAR p92) | 16.5 | concrete | `#1e1323` |
+
+Park Place is the case the trial exists for. Overture says 25.045 m; the LiDAR has 187 cells of
+podium around 20 m and 423 cells of tower plateau at 135–153 m. Overture wins in `bake.py`, so
+**the city currently draws a 2,831 m² box, 25 m tall, where a 35-storey tower stands.**
+
+### This is not one building
+
+Over the whole of tile `0_0` — the downtown core, 278 buildings — **17 are at least 40 m taller
+than the city draws them**:
+
+| Building | City draws | Surface says |
+|---|---|---|
+| Quadra Club | 17.3 m | 142.1 m |
+| Granville Square / PwC Place | 15.0 m | 132.9 m |
+| Park Place | 25.0 m | 140.4 m |
+| The Private Residences at Hotel Georgia | 48.0 m | 155.2 m |
+| Jameson House | 10.0 m | 116.9 m |
+| 838 W Hastings St | 10.0 m | 115.8 m |
+| Three Harbour Green | 15.0 m | 114.4 m |
+| Marriott Pinnacle Downtown | 19.7 m | 113.6 m |
+| Two Harbour Green | 12.0 m | 101.7 m |
+| Fairmont Hotel Vancouver | 15.0 m | 91.2 m |
+
+**Why.** 13 of those 17 have `has_parts` set in Overture. Overture splits those buildings into a
+low parent footprint plus separate `building_part` records carrying the tower, and
+`fetch_overture.py` fetches only the parent. So Overture's `height` on those rows is the
+podium's height — 10.00, 15.00, 12.00, round numbers — and `bake.py` takes it over the LiDAR.
+Across the tile, **103 of 278 footprints have building parts the bake has never read.**
+
+That means there are two possible fixes, and reading the surface is the better one: it also
+covers the 4 buildings with no parts, and the ones with no Overture height at all.
+
+### How the tiers are found
+
+`tools/massing/tiers.py`. Per footprint:
+
+1. Take the `hag2` cells inside it, dropping anything the canopy raster `chm2` calls a plant —
+   that gate is how a 12 m maple is told from a 12 m warehouse, and it is the same gate
+   `bake.py` already uses to stop Kitsilano's street trees baking as sheds.
+2. Sort the heights and split at every gap wider than 6 m. Keep a group if it covers 20 m² of
+   ground (as asked) and at least 5 cells.
+3. Each tier gets **two** numbers: a `level` (the 80th percentile of the group — where its roof
+   plane is, robust to the lift overrun and the mast standing on it) and a `cut` (the middle of
+   the empty band below the group — where the tier's ground starts, robust to the parapet and
+   the edge cells that read low).
+4. Trace the region at or above `cut` with `rasterio.features.shapes`, simplify by 1.2 m,
+   **then** clip to the footprint — in that order, so the building's own wall survives as the
+   outline instead of having its corners rounded off.
+5. Extrude each tier from the top of the one below. The regions nest by construction (everything
+   at or above 140 m is also at or above 20), so the stack is closed.
+
+Two things took several passes and are written up in the file where they live:
+
+- **A tier needs two numbers, not one.** The first version derived both from one percentile and
+  failed on a flat roof with noise over it: Park Place's plateau reads 135–153, the 95th
+  percentile gives 143, and asking for everything at or above 143 keeps a third of the plateau.
+  The tower came out 280 m² at the top instead of 1,692.
+- **A sloping wall is not a staircase.** A chamfered crown clusters into a group per 2 m cell of
+  slope, and drawn as prisms that is a wedding cake where the building has one slope. A tier now
+  only survives if the terrace it leaves — its ground minus the tier above's — still has
+  something in the middle after eroding 3 m. That turns Park Place's five spurious crown steps
+  into what it is: a tower on a podium.
+
+**Overture is not thrown away.** Where its stated height agrees with the surface (within 6 m or
+12%), it is used for the top tier, because the surface's percentile comes in a few metres low on
+a pitched crown — Cathedral Place's chateau roof reads 105 where its parapet is at 116. Where
+the two disagree badly, the surface wins and the row is flagged. 36 of 278 buildings on tile
+`0_0` take Overture's number this way.
+
+### What is flagged instead of guessed
+
+116 of 278 buildings on tile `0_0` carry a flag. The four kinds:
+
+- **overhang** — surface standing clear of the wall, over ground nobody has a footprint for.
+  Measured in a ring 3–9 m outside the footprint with every other footprint cut out of it.
+  Threshold `max(40 m², 12% of the footprint)`.
+- **post-2022 construction** — a 'New Building' or demolition permit issued 2022 or later, from
+  the City's `issued-building-permits`. 9,397 such permits across the city; the cloud was flown
+  in 2022, so the surface may predate what is there now.
+- **height disagreement** — Overture and the surface differ by more than 10 m or 15%.
+- **no tierable surface** — 8 footprints, all tiny. Falls back to exactly what the bake does
+  today, one prism at one height, and says so.
+
+Getting this list down to something a person would read took two corrections, both worth
+knowing:
+
+- The overhang test fired on **97% of buildings** at first (median 142 m²). Two causes: downtown
+  blocks are built party wall to party wall so a plain collar is mostly the neighbour's roof;
+  and a 2 m grid puts a wall's own return in the cell straddling it, so every building has a
+  one-cell halo — 180 m² of pure rasterisation slop on a 500 m² building. Cutting out the
+  neighbours and starting the ring 3 m out fixed both.
+- `Addition / Alteration` was in the permit filter and is useless as a flag: it covers a tenant
+  fit-out and a window replacement, and every building in the trial block had one.
+
+### The look
+
+`tools/massing/look.py`. Material class is one of **glass / concrete / brick / metal / other**,
+mapped onto the shader's existing `STY` palette so the renderer learns nothing new. Order of
+evidence, and the counts over tile `0_0`:
+
+| Source | Count |
+|---|---|
+| OSM `building:material` | 30 |
+| Overture `class` (hangar → metal, church → masonry, parking → concrete) | 13 |
+| the bake's own guess from height and area | 235 |
+
+Getting OSM's material tags needed a second extraction pass — `osm_extract.py` keeps only
+`t['name']` off a building. `tools/massing/osm_tags.py` runs osmium over the BC extract for a
+bounding box and caches the full tag dicts. Downtown has 611 `building:material`, 31
+`building:colour`, 1,464 `roof:shape`, and almost no `addr:*` — which is why addresses come from
+the City instead.
+
+**Colour is measured, not guessed.** All 278 buildings on tile `0_0` get a roof colour: the
+median of the orthophoto inside the eroded footprint. It travels to the shader as four bytes a
+vertex in a new `c` tile section — rgb plus how far to trust it — and the roof takes most of it
+while the wall takes 42%, because the wall still has to carry the window bands and floor lines
+that a flat colour would wash out. **No photo textures.** Tiles baked before this carry no `c`
+section and are unchanged: `defaultAttributeValues` reads the attribute as zero, which the
+shader takes as "nothing measured".
+
+The orthophoto is **April 2018, not 2022** — see [What needs you](#what-needs-you).
+
+### Why Python and not headless Blender
+
+Asked for either, with a reason. Python, because:
+
+- Every input already has a reader in this repo: the Overture parquet (duckdb), the `hag2`/`chm2`
+  mosaics (numpy memmap), the OSM pickle, the frame in `tools/bake/geo.py`. Blender would mean
+  a third coordinate conversion and a `.blend` round trip for data that is already in the right
+  frame.
+- The building id has to survive into the engine's own tile format, and that format is written
+  by Python (`codec.py`). Going out through glTF and back in would be a lossy detour.
+- Blender's role in this repo is **authoring the hero models** — `tools/bake/models/build_*.py`
+  are headless Blender scripts and they are untouched. The massing is a bake, not authoring.
+
+Both outputs are written, so the choice costs nothing either way:
+
+- `massing/<tx>_<ty>.bin.gz` — the engine's own tile format, the same sections as a baked `b/`
+  tile plus `c`. The city can be run from it.
+- `massing/<tx>_<ty>.glb.gz` — quantised glTF, positions as normalised int16 relative to the
+  tile centre under `KHR_mesh_quantization` (exactly how the engine stores them, so the glTF is
+  a faithful copy rather than a float rounding), gzipped. **`_BUILDING_ID` and `_TIER` are
+  vertex attributes**; `asset.extras.buildings` maps the id back to the Overture UUID, name,
+  address, material and tier levels. Not Draco: that needs a native encoder this repo does not
+  have, to shave a file nobody streams.
+
+### Cost
+
+Tile `0_0` and its three neighbours, 278 buildings, measured both ways from the same arrays:
+
+| | Tiers | As baked today | Ratio |
+|---|---|---|---|
+| Triangles | 25,952 | 7,449 | **3.5×** |
+| `.bin.gz` bytes | 44,419 | 24,412 | **1.8×** |
+| glTF `.glb.gz` | 170,962 | — | — |
+
+Tile `0_0` alone: 23,314 triangles against 6,739, 39,320 bytes against 21,500.
+
+This is the **worst case**. Downtown is where multi-tier buildings are: 64 of 278 here (23%),
+against a house stock where one prism is the right answer and the cost is identical. The
+`.bin.gz` ratio is well below the triangle ratio because the codec delta-encodes and the extra
+vertices are mostly near their neighbours.
+
+### Photo candidates
+
+`tools/massing/photos.py`, adapted from `~/Downloads/Python Script for Blender/download_references.py`.
+Three changes: it takes a registry CSV instead of 32 hand-chosen landmarks; it adds a Commons
+**geosearch** around each footprint (a registry row is as likely to be "1177 West Hastings
+Street" as to have a famous name); and it **lists only** — no downloads, no archive, no zip.
+The licence and resolution filters are the original's.
+
+Run over all 278 buildings on tile `0_0` → `.work/tile00/photo-candidates.csv`:
+
+| Verdict | Count |
+|---|---|
+| **good** — 3+ free photos ≥1600 px that match by name | 19 |
+| **thin** — 1–2 such | 23 |
+| **nearby only** — geotagged within 50 m, but nothing matches by name | 214 |
+| low-resolution only | 2 |
+| none | 20 |
+
+The verdict had to be tightened once: counting geotagged hits the same as named matches called
+all six buildings in the trial block "good", including the 143 m² unnamed one — it was being
+handed the block's photographs, several of them of the cathedral across the lot line.
+
+**19 good + 23 thin = 42 buildings on one downtown tile with enough free photography to model
+by hand.** That is the list worth working from.
+
+---
+
+## 3. Shoreline
+
+### The automatic pass — a list, and nothing else
+
+`tools/massing/shoreline.py --area city` → `.work/out/over-water.csv` and `.geojson`.
+
+Every Overture footprint at least 60% over water, against Overture's ocean and inland water and
+OSM's water areas, with the ones that belong there taken out: on an OSM pier or quay, inside a
+marina, `floating=yes`, houseboat, boathouse, or named for one.
+
+```
+215,867 footprints in the city area
+    704 water polygons, 312 piers and quays
+    211 footprints at least 60% over water
+    126 kept — piers, floats, marinas
+     85 with nothing to keep them
+```
+
+**Nothing was removed, and the 85 should not be removed as a batch.** Reading down them:
+
+| | |
+|---|---|
+| ~49.306, −123.078 and ~49.312, −123.092 | Lonsdale Quay and the Burrard Dry Dock sheds. Real buildings on wharves OSM has not tagged as piers. |
+| ~49.295, −123.126 | Coal Harbour: the marina buildings and the seaplane terminal, 1,000–3,600 m² each. |
+| River Rock Conference Center, 49.197, −123.128 | Real, on the Fraser. |
+| Jade Water Pavilion, 49.280, −123.104 | A pavilion over the pond in Dr. Sun Yat-Sen Garden. Exactly where it should be. |
+| ~49.275, −123.136 and ~49.271, −123.131 | Vanier Park / Kits Point foreshore. |
+
+The genuinely wrong ones are in there, but so is a working port, and a rule that deleted the
+list would be wrong more often than right. Hence the second half.
+
+### The manual tool — dev-only edit mode
+
+**How to use it**
+
+1. `node tools/dev/removals.mjs` — the writer. Binds `127.0.0.1:8799` only.
+2. Serve the city on localhost (`npm run dev`, or `PORT=8791 npm start`).
+3. **shift+E** turns edit mode on. A panel appears top-left with a red "localhost only" tag.
+4. Pick **Circle** or **Lasso**. Drag on the city. The shape is cast down onto the ground plane
+   and the buildings whose footprint centres fall inside light up — they are listed in the
+   panel with their key and height, and they disappear from the render as a preview.
+5. **Hide and save** writes their keys to `removals.json` at the repo root. **Undo last** takes
+   the current session's last confirmation back out. **Download** gives you the file if no
+   writer is running. **Esc** clears the selection; shift+E leaves.
+6. `git add removals.json && git commit`, then bake. The bake skips them.
+
+**How to undo**
+
+Take the key out of `removals.json` and bake again. The file is the only state — "hide" in the
+browser is a shader preview that survives nothing, not a reload and not a tile eviction. The
+writer also keeps the previous file as `removals.json.bak` on every save, so an accidental
+confirmation is one `mv` away.
+
+**Why it is safe in a public build**
+
+`enabled()` in `web/src/ui/edit.ts` requires `location.hostname` to be `localhost`, `127.0.0.1`
+or `::1`. `?edit=1` cannot turn it on anywhere else. `main.ts` checks that *before constructing
+anything*, so on `vancouver.mattsname.com` there is no panel, no key binding and no canvas. The
+writer is a separate process someone has to start — deliberately not a route on
+`server/src/main.ts`, which answers the public site, is GET-only by design, and is the one thing
+that must never grow a way to write to disk.
+
+**The stable key.** This needed a change to the tile format. A building's identity used to be
+its index within its tile, which means a different building after the next Overture release.
+Tiles now carry a `keys` list in the header, one entry per pickable record: the first 12 hex
+digits of the Overture id. 48 bits over 250,000 footprints risks a collision about one time in
+four thousand, against 36 bytes a building for the whole UUID in every tile header. Hand-made
+models get `model:<file>.obj` instead.
+
+`removals.json` is committed and **empty**.
+
+---
+
+## 4. Gulf Islands and Saanich — plan only
+
+Target frame: south **48.6**, west **−123.6**, keeping north 49.45 and east −122.55.
+Nothing in `~/living-vancouver-port` was changed; it was read for `fetch_hrdem.py` and the
+`bfe2c14` extent commit.
+
+### Terrain
+
+**The bake reads the wrong HRDEM block for this ground, and that is the first thing to fix.**
+
+`fetch_hrdem.py`'s `sources()` hard-codes mosaic block `2_3` of EPSG:3979, with a comment that
+the port box straddles the x = −2,000,000 seam "only by 3.6 km at the south-west corner, and
+that corner is open water". The extended frame crosses that seam properly. Measured tonight,
+reading 8 m windows out of each block:
+
+| Probe | block `2_3` | block `1_3` |
+|---|---|---|
+| Downtown Vancouver | 100% | — |
+| Tsawwassen | 86% | 0% |
+| Sidney | **0%** | 79% |
+| Swartz Bay | — | 60% |
+| Brentwood Bay | — | 100% |
+| Salt Spring (Ganges / Mt Tuam) | **0%** | 87% / 100% |
+| Galiano S (Sturdies Bay) | **0%** | 100% |
+| Galiano N (Spotlight Cove) | 0% | **0%** |
+| Mayne, Pender, Saturna | **0%** | 100% / 100% / 72% |
+| Gabriola, Valdes | — | 100% |
+| Victoria / Gordon Head | **0%** | 100% |
+
+Block `2_3` covers lon −123.54..−114.83 and simply stops before the islands. Block `1_3` covers
+−129.46..−120.82, lat 43.41..49.39, and has them. **Both are needed** and they are
+complementary: `1_3` has no Tsawwassen, `2_3` has no Sidney.
+
+So:
+
+- `sources()` becomes a list, and each tile reads from whichever block covers it (or tries `1_3`
+  then `2_3`). The 1 m mosaic has the same block layout; the probes above are the 2 m one.
+- The percentages under 100% are coastline — part of each probe box is sea — except **north
+  Galiano, which is a genuine hole in both blocks.**
+- **LidarBC** (`catalogue.data.gov.bc.ca`, OGL-BC) is the fill for that hole and any others. It
+  is served through an ArcGIS portal rather than as a plain S3 mosaic, so it needs its index
+  queried for tile URLs — a new fetcher, not a parameter change. Worth doing only for the gaps.
+- Costs follow the port's own figures: a 1 km window out of the 1 m mosaic is about a megabyte,
+  so the new ground is **~1.1 GB of range requests**, not the ~124 GB the same area would cost
+  as LAS.
+- No `chm`. HRDEM is a surface and cannot tell a tree from a warehouse. `bake.py` reads a
+  missing canopy as no canopy, which is right outside the city — but it means the structures
+  pass (`STRUCT_*`) has only the 5 m land cover as its vegetation gate out there, and the
+  islands are almost entirely forest. **Leave `STRUCT_*` off for the islands** or they will
+  extrude as a continuous 20 m wall of Douglas fir.
+- Vertical datum: HRDEM is CGVD2013, the city's cloud is CGVD28GVRD, and the port measured the
+  difference at +0.14 m median. Unchanged by going south.
+
+### Buildings
+
+Overture, as now. Measured against the current release (2026-11-18.0):
+
+| | Buildings |
+|---|---|
+| Port frame as it stands | 610,052 |
+| Extended to 48.6 / −123.6 | 693,305 |
+| **New** | **83,253** (+13.6%) |
+
+`fetch_overture.py` already stamps `frame.json` with the box it clipped to and refuses a cache
+that no longer fits, so widening `S, W` in `geo.py` makes it refetch by itself. The same is true
+of `osm_extract.py`.
+
+What does **not** come for free, because it is City of Vancouver open data and the islands are
+in the Capital Regional District and the Islands Trust:
+
+- **addresses** — `property-addresses` stops at the city line. The trial's address join would
+  return nothing south of the Fraser. BC's `DataBC` civic address file is the equivalent and is
+  a different schema.
+- **street trees** — `trees.csv` likewise. The islands would fall back to canopy maxima, which
+  is what the rest of the frame already does.
+- **the 2022 orthophoto and the classified point cloud** — city only, and both blocked anyway.
+
+### Tile count and size
+
+Measured, not estimated: a decimated read of both HRDEM blocks over the extended box, mapped
+back to 1 km frame tiles.
+
+| | |
+|---|---|
+| Full rectangle of the extended frame | 77 × 95 = **7,315 tiles** |
+| Tiles with measured ground in it | **3,362** |
+| …of which are new ground (south of 48.99 or west of −123.30) | **1,140** |
+| Port's current corridor areas | 1,292 |
+
+So the islands add roughly **+88% tiles** on the port's current workload if the corridor
+approach is kept — which it should be. Follow the `bfe2c14` precedent exactly: add an
+`AREA_BOXES['islands']` list of boxes hugging the Saanich Peninsula, the southern Gulf Islands
+and Gabriola/Valdes, rather than the rectangle, which is 7,315 tiles against ~1,140 of land and
+the difference is the Strait of Georgia.
+
+Byte estimate from the current city's own figures: a downtown `b/` tile is ~39 KB and a rural
+one far less; the islands are mostly `g/` ground and `f/` far tiles. Call it **150–250 MB added
+to the city download** at full detail, which is the reason for the next section.
+
+### Keeping downtown's performance unchanged
+
+The mechanism already exists and needs no engine change. `meta.json` lists which tiles exist
+*per kind* (`g`, `f`, `b`, `m`, `l`, `t`), and `City.have[k]` is consulted before a request —
+the client simply never asks for a tile that is not listed. So:
+
+**Bake the islands as far tiles only.** `f/` (4 km ground) and `l/` (4 km far buildings), with
+no `b/`, no `m/`, no `t/`. In `bake.py`'s job builder, `rng` drives the `b` and `g` jobs and
+`fr` drives `f`; build `rng` from the detailed areas only and `fr` from detailed ∪ coarse. At
+30 km from downtown the islands are a silhouette, which is all `f`/`l` draw anyway.
+
+That keeps the per-frame cost flat: the far tiles are already in the budget's cheapest class,
+the LOD selection is by distance and does not change, and the tile cache (`budget = 260e6`)
+evicts by last-used, so islands nobody is looking at cost nothing.
+
+### Precision in the larger frame
+
+Four things, in order of how much they matter:
+
+1. **The frame is a local equirectangular projection about 49.2827 N, and the error grows
+   southward.** `x = (lon − LON0) × M_LON` with `M_LON` fixed at 72,700 m/°. At 48.6 N the true
+   figure is 73,640 — the model compresses east–west by **1.35%** at the southern edge. An
+   island 10 km across is drawn 135 m too narrow. Everything stays self-consistent because
+   every source goes through the same `fwd()`, so nothing misaligns against anything else; what
+   is wrong is the shape against the real world, and north–south against east–west. Tolerable,
+   but it is a real quality floor and it should be written down rather than discovered later.
+   The fix, if it is ever wanted, is a proper projection (UTM 10N) in `geo.py` and
+   `shared/geo.ts` together — and that invalidates every baked tile and every saved view.
+
+2. **The far tiles are already at 98% of the coordinate budget.** Tile coordinates are int16 at
+   1/16 m, so ±2,047.9 m from the tile centre. A 4 km far tile reaches ±2,000 m. There is 48 m
+   of headroom. Nothing about the islands changes that, but **do not increase the far tile
+   size** to cover more ground with fewer tiles — that is the obvious optimisation and it would
+   silently clip geometry.
+
+3. **The height grid trebles.** `height.bin` is the whole frame at 31.25 m cells: 1,793 × 1,665
+   today, **2,465 × 3,041** extended — 7.5 M cells, 15 MB as int16, and the same again as a
+   half-float R texture in VRAM. It is one file fetched before the city draws, so it is on the
+   critical path for *every* viewer including phones. 2,465 × 3,041 is inside the common 4,096
+   texture limit, but not by much. If this becomes a problem the answer is to drop the far
+   half of the frame to 62.5 m cells, which needs a two-level height grid.
+
+4. **The `hag2`/`chm2` mosaics go from 1.4 GB to 3.6 GB each** at 2 m. Disk only — they are
+   memmapped — but `rasters.py` builds them in memory in strips and the working set grows with
+   frame width. Worth checking before the first full run.
+
+---
+
+## Decisions I made
+
+1. **Used the 2 m LiDAR rasters, not class-6 points.** Asked for "classified LiDAR 2022 building
+   points". The City serves the cloud from `webtransfer.vancouver.ca`, behind Cloudflare, which
+   answered tonight's scripted `HEAD` for `491000_5459000.zip` — the one tile the trial needs —
+   with **403**. `fetch_lidar.py` has carried instructions for this since it was written. The
+   `hag2`/`chm2` mosaics are rendered from those same classified points at 2 m, which gives 698
+   samples over Park Place's footprint; enough to separate a 140 m tower from a 20 m podium with
+   hundreds to spare. `surface.py` reads class 6 out of a LAS when `MASSING_LAS` names one, so
+   the moment the file exists the pipeline uses it.
+2. **Used the April 2018 imagery basemap for roof colour, not the 2022 orthophoto.** Same host,
+   same 403, and the 2022 tiles are MrSID/ECW which rasterio cannot open without a GDAL built
+   against proprietary SDKs. `maps.vancouver.ca`'s ArcGIS `Basemap/april_2018` service answers
+   without complaint and is ~0.4 m/px. Four years older than the cloud; a roof is resurfaced on
+   a twenty-to-forty year cycle and everything in the trial block was standing in 2018. It is
+   the wrong source for anything about *change*, which is why post-2022 construction is flagged
+   from building permits instead.
+3. **Python, not headless Blender, for the massing.** Reasoned in §2 above. Blender still builds
+   the hero models and those scripts are untouched.
+4. **Both a `.bin` and a `.glb` are written.** The ask said compressed glTF; the engine reads
+   its own format. Writing both from the same arrays costs one function and makes the triangle
+   counts in this report provably the same geometry the city would draw.
+5. **Quantised glTF rather than Draco.** `KHR_mesh_quantization` + gzip. Draco needs a native
+   encoder this repo does not have, and the `.glb` is an interchange copy nobody streams.
+6. **Skipped `6670ee4` and the `deploy/city.env` hunk of `0344e72`** as port-only, per the
+   instructions. Recorded in the cherry-pick commit message.
+7. **Did not run a full-city bake.** Only `phase1`, and only to produce the screenshots.
+8. **Ran `osm_extract.py` into the worktree, not into `.geo`.** The cherry-picked `59822aa`
+   added a 16th field (`bridge:structure`) to the road tuple, and the cached
+   `.geo/osm/layers.pkl` was built by the 15-field version — the bake dies at line 103 on it.
+   `.geo` is read-only by your rules, so the new pickle went to `.work/geo/osm/layers.pkl` and
+   the bake was pointed at `.work/geo`, which symlinks everything else from `.geo`. **This also
+   means your `~/living-vancouver` cache is now stale against this branch's `osm_extract.py`** —
+   see [What needs you](#what-needs-you).
+9. **Used your git email (`mattsname@gmail.com`) as the Commons API contact.** Wikimedia's
+   terms require a contact in the User-Agent, and the script this was adapted from takes one as
+   `--contact`. It goes to Wikimedia in a request header, nowhere else. Change it with
+   `--contact`.
+10. **Split the registry's single `notes` column into `flags` and `notes`.** With one column, 273
+    of 278 buildings came back "flagged", 103 of them merely because Overture has building parts
+    — true, and no reason for anyone to go and look.
+11. **Did not touch the 211 over-water footprints.** Instructed, and correct: the list contains a
+    working port.
+
+---
+
+## What needs you
+
+1. **The LiDAR point cloud.** `https://webtransfer.vancouver.ca/opendata/2022LiDAR/491000_5459000.zip`
+   in a browser, into `~/Downloads`. That one tile covers the whole trial area. Then
+   `MASSING_LAS=~/Downloads/491000_5459000.las` and re-run `build.py` to get the tiers from real
+   class-6 points instead of the 2 m surface. The existing `LIDAR_SRC=~/Downloads` path in
+   `fetch_lidar.py` works the same way.
+2. **The 2022 orthophoto, if you want the roofs read from 2022 rather than 2018.** Same host,
+   same browser workaround, and it needs a MrSID or ECW reader — a GDAL built with those drivers,
+   or a one-off conversion to GeoTIFF. Not worth it unless the four-year gap bothers you.
+3. **Your `~/living-vancouver/.geo/osm/layers.pkl` is stale against this branch.** The bridge
+   commit changed the road tuple's shape. Before baking in the main worktree, re-run
+   `tools/bake/osm_extract.py` there — or copy `.work/geo/osm/layers.pkl` across, which is the
+   same thing and nine minutes faster.
+4. **A judgement call on the 85 over-water buildings.** The tool is built and
+   `removals.json` is empty by design. `.work/out/over-water.geojson` drops into any map viewer
+   if you would rather look at them on a map than in the city.
+5. **Whether to wire the massing into the bake proper.** `tools/massing/build.py` writes tiles
+   the engine can read, but `bake.py` still produces the single-prism version. Merging them is
+   a day's work and a full-city bake; I did not start it without you.
+
+---
+
+## How to see it
+
+```sh
+cd /Users/lng32/lv-geometry
+
+# the massing trial, the block
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/build.py --area block --out .work/out
+
+# the whole downtown tile, which is where the numbers in this report come from
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/build.py --tile 0 0 --out .work/tile00
+
+# buildings over water
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/shoreline.py --area city --out .work/out
+
+# which buildings have usable Commons photography
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/photos.py \
+  .work/tile00/registry.csv --contact mattsname@gmail.com
+
+# the dev edit mode
+node tools/dev/removals.mjs &          # the writer, 127.0.0.1:8799
+npm run dev                            # then shift+E on localhost
+```
+
+Outputs, all under `.work/` (gitignored, rebuilt by the commands above):
+
+| Path | What |
+|---|---|
+| `.work/out/registry.csv` | the trial block, 6 rows |
+| `.work/tile00/registry.csv` | the downtown tile, 278 rows |
+| `.work/tile00/compare.json` | triangles and bytes, tiers against the current bake |
+| `.work/tile00/massing/*.bin.gz` | the tier mesh in the engine's tile format |
+| `.work/tile00/massing/*.glb.gz` | the same geometry as quantised glTF |
+| `.work/tile00/current/*.bin.gz` | the same buildings as the bake draws them, for weighing |
+| `.work/tile00/photo-candidates.csv` | 278 buildings × up to 8 Commons candidates |
+| `.work/out/over-water.csv` / `.geojson` | the 211 footprints over water |
+
+Committed: `tools/massing/` (11 modules), `tools/dev/removals.mjs`, `web/src/ui/edit.ts`,
+`removals.json`, and the `bake.py` / `buildings.ts` / `tiles.ts` changes.

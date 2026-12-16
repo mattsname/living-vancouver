@@ -42,6 +42,53 @@ describe.skipIf(!existsSync(city + '/meta.json'))('baked city', () => {
   it('puts Prospect Point above Coal Harbour', () => { const z = gunzipSync(readFileSync(city + '/height.bin.gz')), h = decodeHeight(z.buffer.slice(z.byteOffset, z.byteOffset + z.byteLength) as ArrayBuffer, meta.gw, meta.gh), at = (lat: number, lon: number) => h[Math.round((-toZ(lat) - meta.gn0) / meta.cell) * meta.gw + Math.round((toX(lon) - meta.gx0) / meta.cell)] / 16; expect(at(49.3125, -123.1425)).toBeGreaterThan(40); expect(at(49.2906, -123.1230)).toBeLessThan(6); });
 });
 
+// The edit mode can hide buildings and write a file. Both of those are fine on somebody's
+// laptop and neither belongs on vancouver.mattsname.com, so the gate is worth a test that
+// fails loudly rather than a comment somebody edits past. Asserted against the source, the
+// way the renderer-portability tests are, because enabled() reads `location` and these run
+// in node.
+describe('dev edit mode stays on localhost', () => {
+  const edit = readFileSync(ROOT + 'web/src/ui/edit.ts', 'utf8');
+  const main = readFileSync(ROOT + 'web/src/main.ts', 'utf8');
+  it('requires a localhost hostname', () => {
+    const fn = edit.slice(edit.indexOf('export function enabled'), edit.indexOf('const PEN'));
+    expect(fn).toMatch(/location\.hostname/);
+    for (const h of ['localhost', '127.0.0.1', '::1']) expect(fn).toContain(h);
+    // the query flag may only narrow, never widen: it is read after `local` has been decided
+    expect(fn.indexOf('local')).toBeLessThan(fn.indexOf('edit'));
+    expect(fn).toMatch(/if \(!local\) return false;/);
+  });
+  it('is never constructed without that check', () => {
+    const line = main.split('\n').find((l) => l.includes('new EditMode'))!;
+    expect(line).toMatch(/if \(editEnabled\(\)\)/);
+    expect(main.match(/new EditMode/g)!.length).toBe(1);
+  });
+  it('writes through a separate localhost-only process', () => {
+    const w = readFileSync(ROOT + 'tools/dev/removals.mjs', 'utf8');
+    expect(w).toMatch(/const HOST = '127\.0\.0\.1'/);
+    expect(w).toMatch(/server\.listen\(PORT, HOST/);
+    // the public server answers GET and HEAD and nothing else; that must not have changed
+    expect(readFileSync(ROOT + 'server/src/main.ts', 'utf8'))
+      .toMatch(/req\.method !== 'GET' && req\.method !== 'HEAD'/);
+  });
+});
+
+describe('removals', () => {
+  const r = JSON.parse(readFileSync(ROOT + 'removals.json', 'utf8'));
+  it('is a list of building keys the bake can match', () => {
+    expect(Array.isArray(r.buildings)).toBe(true);
+    for (const k of r.buildings) expect(k).toMatch(/^[0-9a-f]{6,32}$/);
+    expect(new Set(r.buildings).size).toBe(r.buildings.length);
+  });
+  it('is respected by the bake', () => {
+    const bake = readFileSync(ROOT + 'tools/bake/bake.py', 'utf8');
+    expect(bake).toMatch(/REMOVED = set\(\)/);
+    expect(bake).toMatch(/if bk and bk in REMOVED: continue/);
+    // and the key the file holds is the one the tiles carry
+    expect(bake).toMatch(/'keys': keys/);
+  });
+});
+
 describe('intelligence', () => {
   const now = Date.now(), ev = (id: string, o: Partial<CityEvent>): CityEvent => ({ id, kind: '311', source: 'boston-311', title: 'Fallen tree: Elm St', t: now - 6e5, severity: 0, basis: 'observed', props: {}, lat: 42.3, lon: -71.1, ...o }), v = (id: string, o: Partial<Entity>): Entity => ({ id, kind: 'lightrail', source: 'mbta-vehicles', label: 'D', lat: 42.3465, lon: -71.0971, t: now, basis: 'observed', props: {}, ...o });
   const run = (f: (s: Store) => void) => { const s = new Store(); f(s); new Intelligence(s, null).tick(now); return [...s.observations.values()]; };
