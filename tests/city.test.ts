@@ -71,6 +71,19 @@ describe('dev edit mode stays on localhost', () => {
     expect(readFileSync(ROOT + 'server/src/main.ts', 'utf8'))
       .toMatch(/req\.method !== 'GET' && req\.method !== 'HEAD'/);
   });
+  // The first version of this listed two hard-coded ports, so the writer silently 403'd the
+  // moment a second dev server came up to compare two bakes. It has to take any loopback port
+  // and still refuse everything else.
+  it('takes a save from any local dev port and from nowhere else', () => {
+    const src = readFileSync(ROOT + 'tools/dev/removals.mjs', 'utf8');
+    const m = src.match(/^const LOCAL = (\/.*\/);$/m);
+    expect(m, 'removals.mjs should define a LOCAL origin pattern').toBeTruthy();
+    const re = new RegExp(m![1].slice(1, -1));
+    for (const o of ['http://localhost:5173', 'http://localhost:5180', 'http://localhost:5181',
+      'http://127.0.0.1:8791', 'http://[::1]:5173', 'http://localhost']) expect(re.test(o), o).toBe(true);
+    for (const o of ['https://vancouver.mattsname.com', 'http://evil.example.com',
+      'http://localhost.evil.com:80', 'https://localhost:5173', '']) expect(re.test(o), o).toBe(false);
+  });
 });
 
 // Skipped until somebody has run tools/massing/build.py, which writes into .work. When it has

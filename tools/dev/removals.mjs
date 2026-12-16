@@ -26,13 +26,20 @@ const FILE = join(ROOT, 'removals.json');
 const PORT = Number(process.env.REMOVALS_PORT ?? 8799);
 const HOST = '127.0.0.1';
 const MAX = 1 << 20;
-// Only the dev server and the local app server. Anything else gets no CORS header and the
-// browser will not let the page read the reply.
-const ALLOW = new Set(['http://localhost:5173', 'http://127.0.0.1:5173',
-  `http://localhost:${process.env.PORT ?? 8791}`, `http://127.0.0.1:${process.env.PORT ?? 8791}`]);
+// Any page served from this machine over http, on any port. Not a set of hard-coded ports:
+// that was the first version and it listed 5173 and $PORT, which meant the writer silently
+// 403'd the moment two dev servers came up on 5180 and 5181 to compare two bakes -- a failure
+// that looks from the browser like "nothing happened".
+//
+// Widening it costs nothing that was being protected. The server binds 127.0.0.1, so only
+// something already running on this machine can reach it at all; the origin check is about
+// which *page* may read the reply, and every page that can reach a loopback port is also on
+// this machine. https is excluded because the dev server does not serve it and a page that
+// claims to is not one of ours.
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 const cors = (res, origin) => {
-  if (!ALLOW.has(origin)) return false;
+  if (!LOCAL.test(origin)) return false;
   res.setHeader('access-control-allow-origin', origin);
   res.setHeader('access-control-allow-headers', 'content-type');
   res.setHeader('access-control-allow-methods', 'POST, OPTIONS');

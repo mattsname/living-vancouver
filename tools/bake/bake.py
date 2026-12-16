@@ -829,17 +829,53 @@ if TIERS:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'massing'))
     import tiers as _tiers
     log('BAKE_TIERS=1: roofs read as tiers (tools/massing/tiers.py)')
+# Roof colour measured off the city's imagery basemap, carried to the shader as four bytes a
+# vertex. On by default wherever the tiers are, because the two together are the thing that was
+# being judged; BAKE_COLOUR=0 turns it off and BAKE_COLOUR=1 turns it on without the tiers.
+#
+# This is the one part of the bake that talks to a network, so it is written to not matter if
+# it fails: a patch that will not fetch leaves that tile's buildings with no colour and the
+# shader falls back to the palette, which is what every tile looked like before this existed.
+# Patches are cached on disk by bounding box, so a second run over the same ground is free.
+COLOUR = os.environ.get('BAKE_COLOUR', '1' if TIERS else '0') == '1'
+_ORTHO_FAILED = set()
+if COLOUR:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'massing'))
+    import look as _look, ortho as _ortho
+    log('roof colour from ' + _ortho.SERVICE.rsplit('/services/', 1)[-1])
+
+
+def roof_rgb(poly):
+    """A building's measured roof colour, or None if the imagery cannot answer for it."""
+    if not COLOUR: return None
+    key = (round(poly.bounds[0] / 500), round(poly.bounds[1] / 500))
+    if key in _ORTHO_FAILED: return None
+    try:
+        return _ortho.roof_colour(poly.bounds, poly)
+    except Exception as e:
+        _ORTHO_FAILED.add(key)                 # one complaint per 500 m square, then give up
+        log(f'  no imagery for {key}, those buildings keep the palette: {str(e)[:70]}')
+        return None
 class BMesh:
-    def __init__(s): s.p = []; s.a = []; s.i = []; s.n = 0; s.info = []
-    def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0):
+    def __init__(s): s.p = []; s.a = []; s.i = []; s.c = []; s.n = 0; s.info = []; s.lit = False
+    def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0, rgb=None):
         q = np.empty((len(v), 4), 'i2'); q[:, 0] = np.clip(np.round((v[:, 0] - ox) * Q), -32767, 32767); q[:, 1] = np.clip(np.round(v[:, 2] * Q), -32767, 32767)
         q[:, 2] = np.clip(np.round(-(v[:, 1] - on) * Q), -32767, 32767); q[:, 3] = np.clip(np.round((v[:, 2] - base) * 8), -32767, 32767)
         a = np.tile(np.array([sty, int(rnd * 255), min(255, int(round(top - base))), tint], 'u1'), (len(v), 1))
-        s.p.append(q); s.a.append(a); s.i.append(np.asarray(idx, 'i8').reshape(-1) + s.n); s.n += len(v)
+        # Measured colour, rgb plus how far to trust it. 0 means nothing was measured, which is
+        # also what the attribute reads as when a tile has no `c` section at all, so a building
+        # without a colour and a whole city baked without colour look the same to the shader.
+        col = np.tile(np.array([*(rgb or (0, 0, 0)), 0 if rgb is None else 200], 'u1'), (len(v), 1))
+        if rgb is not None: s.lit = True
+        s.p.append(q); s.a.append(a); s.c.append(col); s.i.append(np.asarray(idx, 'i8').reshape(-1) + s.n); s.n += len(v)
     def secs(s, pre=''):
         if not s.n: return {}
         i = np.concatenate(s.i).astype('u4'); i = i.astype('u2') if s.n < 65536 else i
-        return {pre + 'p': np.concatenate(s.p), pre + 'a': np.concatenate(s.a), pre + 'i': i}
+        out = {pre + 'p': np.concatenate(s.p), pre + 'a': np.concatenate(s.a), pre + 'i': i}
+        # only carry the section when something in the tile actually has a colour; an all-zero
+        # `c` is three bytes a vertex saying nothing
+        if s.lit: out[pre + 'c'] = np.concatenate(s.c)
+        return out
 def extrude(p, z0, z1, below=4.0):
     ext = [np.asarray(shapely.geometry.polygon.orient(p).exterior.coords)[:-1, :2]] + [np.asarray(r.coords)[:-1, :2] for r in shapely.geometry.polygon.orient(p).interiors]
     V, I, n = [], [], 0
@@ -867,7 +903,7 @@ def gable(c, z0, eave, ridge, hip, below=4.0):
 def building_tile(tx, ty):
     x0, n0 = tx * TILE, ty * TILE; ox, on = x0 + 500, n0 + 500; B, M = BMesh(), BMesh(); names = {}; info = []; keys = []; tall = []
     mask = np.zeros((520, 520), bool); T = Affine(2, 0, x0 - 20, 0, -2, n0 + TILE + 20)
-    def emit_mid(foot, z0, top, sty, r, tint=0):
+    def emit_mid(foot, z0, top, sty, r, tint=0, rgb=None):
         o = obb(foot)
         if o is None: return
         c, a, b, ar = o
@@ -876,7 +912,7 @@ def building_tile(tx, ty):
             s = foot.simplify(2.5)
             if not s.is_valid or s.geom_type != 'Polygon': s = Polygon(c)
             v, i = extrude(Polygon(s.exterior), z0, top, 3)
-        M.add(v, z0, sty, r, i, top, ox, on, tint); tall.append((v, z0, sty, r, i, top, foot.area, tint))
+        M.add(v, z0, sty, r, i, top, ox, on, tint, rgb); tall.append((v, z0, sty, r, i, top, foot.area, tint, rgb))
     def rec(x_0, n_0, x_1, n_1, z0, top, name, key=''):
         k = 0
         if name: k = names.setdefault(name, len(names) + 1)
@@ -929,6 +965,9 @@ def building_tile(tx, ty):
                     sty, tint = (STY[lm[0]], lm[1]) if lm else (STY[style(hood_at(x, n), ts[-1]['level'], BAREA[k], cls or '', sub or '', r)], 0)
                     top = z0 + ts[-1]['level']
                     rec(*g.bounds, z0, top, name or '', bk)
+                    # measured off the topmost tier: that is the roof a camera over the city
+                    # sees, and the only part of the building the imagery can show
+                    rgb = roof_rgb(max(polys(ts[-1]['parts'][0]) or parts_, key=lambda q: q.area))
                     floor = z0
                     for ti, t_ in enumerate(ts):
                         lvl = z0 + t_['level']
@@ -936,9 +975,9 @@ def building_tile(tx, ty):
                         for part in t_['parts']:
                             for p in polys(part):
                                 v, t = extrude(p, floor, lvl, 3.0 if ti == 0 else 1.0)
-                                B.add(v, z0, sty, r, t, top, ox, on, tint)
+                                B.add(v, z0, sty, r, t, top, ox, on, tint, rgb)
                         floor = lvl
-                    emit_mid(max(parts_, key=lambda q: q.area), z0, top, sty, r, tint)
+                    emit_mid(max(parts_, key=lambda q: q.area), z0, top, sty, r, tint, rgb)
                     continue
                 # no tierable surface: fall through to the single prism, as before
             for p in parts_:
@@ -946,6 +985,7 @@ def building_tile(tx, ty):
                 sty, tint = (STY[lm[0]], lm[1]) if lm else (STY[style(hood_at(x, n), h, area, cls or '', sub or '', r)], 0)
                 if o is None: continue
                 rec(*p.bounds, z0, z0 + h, name or '', bk)
+                rgb = roof_rgb(p)
                 if sty == 0 and area < 420 and o[3] and area / o[3] > 0.6 and 4 < h < 14 and o[2] > 4:
                     # LiDAR gives ridge height; pitch is representative
                     rise = min(o[2] * .42, h * .42, 4.2) * (0.55 + r * .45); rise = min(rise, max(1.0, h - 2.6)); hip = 0.0 if r < .7 else min(.3, o[2] / o[1] * .4)
@@ -953,15 +993,15 @@ def building_tile(tx, ty):
                     if area / o[3] > 0.83: v, t = gable(o[0], z0, z0 + h - rise, z0 + h, hip)
                     else:
                         v, t = extrude(ps if ps.geom_type == 'Polygon' and ps.is_valid else p, z0, z0 + h - rise); v1, t1 = gable(o[0] * .86 + o[0].mean(0) * .14, z0, z0 + h - rise - .1, z0 + h, hip, 0); t = np.concatenate([t, t1 + len(v)]); v = np.concatenate([v, v1])
-                    B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
+                    B.add(v, z0, sty, r, t, z0 + h, ox, on, tint, rgb)
                 else:
                     ps = p.simplify(0.35)
                     if ps.geom_type != 'Polygon' or not ps.is_valid: ps = p
-                    v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
+                    v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint, rgb)
                     if h > 18 and area > 250:   # plant room
                         q = p.buffer(-max(3, math.sqrt(area) * .2)); q = max(polys(q), key=lambda e: e.area, default=None)
-                        if q is not None and q.area > 30: v, t = extrude(q.simplify(1), z0 + h, z0 + h + 3.2, 0.1); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
-                emit_mid(p, z0, z0 + (h if sty else h * .88), sty, r, tint)
+                        if q is not None and q.area > 30: v, t = extrude(q.simplify(1), z0 + h, z0 + h + 3.2, 0.1); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint, rgb)
+                emit_mid(p, z0, z0 + (h if sty else h * .88), sty, r, tint, rgb)
         mask |= lab > 0
 
     # ---- structures nobody mapped, read off the LiDAR surface
@@ -1061,7 +1101,7 @@ def building_tile(tx, ty):
                 r = rnd01(*p.representative_point().coords[0])
                 v, t = extrude(p, z0, z0 + top_h)
                 B.add(v, z0, sty, r, t, z0 + top_h, ox, on, 0)
-                emit_mid(p, z0, z0 + top_h, sty, r)
+                emit_mid(p, z0, z0 + top_h, sty, r)   # no colour: a crane is mostly sky
             mask[10:510, 10:510] |= band > 0
     # hand-authored building models go into the building mesh, so they take the same shading,
     # windows and night lighting as every other building rather than reading as terrain.
@@ -1092,7 +1132,9 @@ def building_tile(tx, ty):
         # tint is an extra the generated path would have applied on top of it.
         lm = landmark(nm); sty, tint = md['mat'], (lm[1] if lm else 0)
         r = rnd01(ax, an)
-        B.add(V, base, sty, r, md['idx'].reshape(-1), top, ox, on, tint)
+        hull = shapely.MultiPoint(V[:, :2]).convex_hull
+        rgb = roof_rgb(hull) if hull.geom_type == 'Polygon' and hull.area > 20 else None
+        B.add(V, base, sty, r, md['idx'].reshape(-1), top, ox, on, tint, rgb)
         rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, nm, 'model:' + md['name'])
         # The mid and far meshes get the model itself, not a simplification of it.
         #
@@ -1107,8 +1149,8 @@ def building_tile(tx, ty):
         # Nineteen models is about 25,000 triangles against the 94,908 vertices phase 1's far
         # mesh already carries, and they are exactly the things worth seeing from far away.
         idx = md['idx'].reshape(-1)
-        M.add(V, base, sty, r, idx, top, ox, on, tint)
-        tall.append((V, base, sty, r, idx, top, float(shapely.MultiPoint(V[:, :2]).convex_hull.area), tint))
+        M.add(V, base, sty, r, idx, top, ox, on, tint, rgb)
+        tall.append((V, base, sty, r, idx, top, float(hull.area), tint, rgb))
     out = None
     if B.n:
         nl = [''] * (len(names) + 1)
@@ -1262,11 +1304,11 @@ if __name__ == '__main__':
     # anything that would clip is dropped and said out loud instead.
     for (tx, ty), items in far.items():
         B = BMesh(); ox, on = tx * 4000 + 2000, ty * 4000 + 2000
-        for v, z0, sty, r, i, top, a, tint in items:
+        for v, z0, sty, r, i, top, a, tint, rgb in items:
             if max(np.abs(v[:, 0] - ox).max(), np.abs(v[:, 1] - on).max()) > 2040:
                 log(f'  far tile {tx}_{ty}: dropped a {a:.0f} m2 item that reaches past what '
                     'an int16 tile can hold'); continue
-            B.add(v, z0, sty, r, i, top, ox, on, tint)
+            B.add(v, z0, sty, r, i, top, ox, on, tint, rgb)
         if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
     HG16 = np.round(HG * Q).astype('<i2')
     open(f'{OUT}/height.bin.gz', 'wb').write(gzip.compress(HG16.tobytes(), 6))
