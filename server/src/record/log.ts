@@ -169,15 +169,17 @@ export class TransitLog {
       this.db.prepare('delete from roll_micro where day=? and hour=?').run(day, hour);
       this.db.prepare('insert or replace into roll_micro select ?, ?, glat, glon, round(avg(n), 2) from micro where t >= ? and t < ? group by glat, glon').run(day, hour, a, b);
 
-      const sys = this.get1<any>(`select
-          (select count(distinct id) from veh where t >= ?1 and t < ?2) buses,
-          (select count(distinct trip) from tu where t >= ?1 and t < ?2) trips,
-          (select count(*) from bunch where t >= ?1 and t < ?2 and state='now') bunch,
-          (select count(distinct trip) from tu where t >= ?1 and t < ?2 and rel = 3) canceled,
-          (select count(distinct id) from ais where t >= ?1 and t < ?2) vessels,
-          (select count(distinct id) from dock where t >= ?1 and t < ?2) docks,
-          (select cast(avg(bikes) as int) from dock where t >= ?1 and t < ?2) bikes,
-          (select cast(sum(n) as int) from (select glat, glon, avg(n) n from micro where t >= ?1 and t < ?2 group by glat, glon)) micro`, a, b)!;
+      // named parameters, not ?1/?2: better-sqlite3 counts a repeated numbered parameter once
+      // per occurrence and then refuses the call as over-supplied
+      const sys = this.db.prepare(`select
+          (select count(distinct id) from veh where t >= @a and t < @b) buses,
+          (select count(distinct trip) from tu where t >= @a and t < @b) trips,
+          (select count(*) from bunch where t >= @a and t < @b and state='now') bunch,
+          (select count(distinct trip) from tu where t >= @a and t < @b and rel = 3) canceled,
+          (select count(distinct id) from ais where t >= @a and t < @b) vessels,
+          (select count(distinct id) from dock where t >= @a and t < @b) docks,
+          (select cast(avg(bikes) as int) from dock where t >= @a and t < @b) bikes,
+          (select cast(sum(n) as int) from (select glat, glon, avg(n) n from micro where t >= @a and t < @b group by glat, glon)) micro`).get({ a, b }) as any;
       const all = (this.db.prepare('select delay from tu where t >= ? and t < ? and delay is not null order by delay').all(a, b) as any[]).map((x) => x.delay as number);
       this.db.prepare('insert or replace into roll_sys values(?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(day, hour, sys.buses, sys.trips, pct(all, 0.5), pct(all, 0.9), sys.bunch, sys.canceled, sys.vessels, sys.docks, sys.bikes, sys.micro);
@@ -222,23 +224,30 @@ export class TransitLog {
       for (const r of this.db.prepare("select name, sum(pgsize) b from dbstat where name not like 'sqlite_%' group by name").all() as any[]) bytes[r.name] = r.b;
     } catch { bytes = {}; }
     const day = 86400, nowS = sec(Date.now())!;
+    const span = this.get1<any>('select min(t) a, max(t) b from tu');
+    // With less than a day recorded, counting the last 24 hours understates the daily rate by
+    // however short the run has been -- 43 minutes of data looked like 85 MB a month instead of
+    // 2.8 GB. Scale by what was actually observed, and say how long that was.
+    const observed = span?.a && span.b > span.a ? span.b - span.a : 0;
+    const scale = observed && observed < day ? day / Math.max(600, observed) : 1;
     const out = tables.map((name) => {
       const n = (this.get1<any>(`select count(*) n from ${name}`)?.n ?? 0) as number;
       // a roll-up table has no t column; count its rows and leave the rate blank
       const raw = !name.startsWith('roll_');
-      const perDay = raw ? ((this.get1<any>(`select count(*) n from ${name} where t >= ?`, nowS - day)?.n ?? 0) as number) : 0;
+      const perDay = raw ? Math.round(((this.get1<any>(`select count(*) n from ${name} where t >= ?`, nowS - day)?.n ?? 0) as number) * scale) : 0;
       // dbstat reports the table's own pages; indexes are named separately, so fold them in
       const own = Object.entries(bytes).filter(([k]) => k === name || k.startsWith(name + '_')).reduce((s, [, v]) => s + v, 0);
       return { table: name, rows: n, bytes: own || null, bytesPerRow: n && own ? +(own / n).toFixed(1) : null, rowsPerDay: raw ? perDay : null, mbPerMonth: raw && own && n ? +((own / n) * perDay * 30 / 1e6).toFixed(1) : null };
     });
     const file = (this.get1<any>('pragma page_count')?.page_count ?? 0) * (this.get1<any>('pragma page_size')?.page_size ?? 0);
-    const span = this.get1<any>('select min(t) a, max(t) b from tu');
     return {
       fileBytes: file,
       fileMb: +(file / 1e6).toFixed(1),
       from: span?.a ? span.a * 1000 : null,
       to: span?.b ? span.b * 1000 : null,
       days: span?.a ? +((span.b - span.a) / 86400).toFixed(2) : 0,
+      /** >1 when the daily rates are extrapolated from a run shorter than a day */
+      extrapolatedBy: +scale.toFixed(1),
       tables: out,
       rawMbPerMonth: +out.filter((x) => x.mbPerMonth).reduce((s, x) => s + x.mbPerMonth!, 0).toFixed(1),
       dedupe: { ...this.tally, kept: this.tally.offered ? +(this.tally.written / this.tally.offered).toFixed(3) : null },

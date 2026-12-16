@@ -90,14 +90,14 @@
   "observedLatency": "not applicable; a timetable is not an observation",
   "license": "NONE STATED. feed_info.txt carries an empty feed_license field, and BC Ferries publishes no open-data terms. Nothing grants reuse and nothing forbids it. Used here for route geometry, terminals and departure times only, read once per bake and always labelled scheduled, with BC Ferries named. Delete data/bc-ferries.json and this record to withdraw it.",
   "class": "scheduled",
-  "status": "integrated",
+  "status": "baked",
   "tested": {
    "at": "2026-12-15",
    "result": "HTTP 200, 76 kB. 95 stops, 5 in frame; 1,226 trips of which 391 touch the frame; 6 routes, 17 shapes kept. feed_version UTC: 26-Nov-2026 18:27, valid 20261126-20270331."
   },
   "limitations": "A timetable, not a sailing. Nothing in any feed we read says which sailing a given ship is working, so the next departure shown beside a vessel is her usual route's next departure and is labelled as such. No capacity, no cancellations, no live status. Mobility Database notes the feed held and then lost its Seal of Reliability.",
   "adapter": "tools/bake/bc_ferries.py",
-  "activation": "none"
+  "activation": "run tools/bake/bc_ferries.py to refresh data/bc-ferries.json"
  },
  {
   "id": "bc-ferries-community-api",
@@ -144,8 +144,8 @@
    "at": "2026-12-15",
    "result": "8 of the fleet on the water at 22:00: Queen of Capilano 316001247, Queen of Cowichan 316001251, Queen of Alberni 316001245, Queen of Oak Bay 316001257, Queen of New Westminster 316001255, Salish Heron 316047943, Quinitsa 316001265, Northern Adventure 316194000."
   },
-  "limitations": "Matched by transmitted name, so a ship with her AIS name blank or misspelt is an anonymous passenger vessel until she sends it again. The Queen of New Westminster transmits a truncated name and is matched by alias. The route shown beside a ship is her usual assignment; BC Ferries moves vessels between routes for refits and peak sailings, and the position is the only observed thing.",
-  "adapter": "server/src/adapters/sea/_bcferries.ts",
+  "limitations": "Matched by transmitted name, so a ship with her AIS name blank or misspelt is an anonymous passenger vessel until she sends it again. The Queen of New Westminster transmits a truncated name and is matched by alias. The route shown beside a ship is her usual assignment; BC Ferries moves vessels between routes for refits and peak sailings, and the position is the only observed thing. Not a feed of its own: the matching runs inside each AIS adapter as it builds a vessel, so it is live wherever the AIS source is.",
+  "adapter": "aisstream aishub openwaters (shared: server/src/adapters/sea/_bcferries.ts)",
   "activation": "none"
  },
  {

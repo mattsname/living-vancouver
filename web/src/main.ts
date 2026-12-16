@@ -12,7 +12,7 @@ import { SelectedRoute } from './live/route.ts';
 import { JourneyLine } from './live/journey.ts';
 import { JourneyPanel } from './ui/journey-ui.ts';
 import { Disruption } from './ui/disruption-ui.ts';
-import { layer, layerOfEntity } from './live/layers.ts';
+import { LAYERS, layer, layerOfEntity } from './live/layers.ts';
 import { App, VIEWS, type Poi } from './ui/app.ts';
 import { Clock } from './ui/clock.ts';
 import { Labels, type Place } from './ui/labels.ts';
@@ -88,4 +88,4 @@ canvas.addEventListener('pointermove', (e) => { if (e.buttons || performance.now
 canvas.addEventListener('click', (e) => { if (en.rig.wasDrag) return; const g = journey.picking ? en.city.ground(en.rig.ray(e.clientX, e.clientY)) : null; if (g && app.mapClick(g.x, g.z)) return; const [x, y] = at(e), m = world.pick(x, y); if (m) { app.select({ t: m.ev ? 'event' : 'entity', id: m.id }); return; } const t = fleet.pick(x, y, en.rig.cam, canvas.clientWidth, canvas.clientHeight); if (t) { app.select({ t: 'entity', id: t.e.id }); return; } const b = en.mpp < 5 ? en.city.pick(en.rig.ray(e.clientX, e.clientY)) : null; if (b) app.select({ t: 'building', id: b.id, name: b.name, x: b.x, z: b.z, top: b.top, base: b.base }); else app.select(null); });
 canvas.addEventListener('dblclick', (e) => { const p = en.city.ground(en.rig.ray(e.clientX, e.clientY)); const [x, y] = at(e), t = fleet.pick(x, y, en.rig.cam, canvas.clientWidth, canvas.clientHeight); if (t) { app.select({ t: 'entity', id: t.e.id }); app.follow(); } else if (p) en.rig.flyTo({ x: p.x, z: p.z, dist: Math.max(400, en.rig.goal.dist * 0.5) }); });
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); try { sessionStorage.setItem('lb.lost', String(+(sess('lost') ?? 0) + 1)); sessionStorage.removeItem('lb.force'); } catch { /* ignore */ } setTimeout(() => location.reload(), 1200); });
-en.start(); (window as any).lb = { e: en, U, live, fleet, world, app, clock, labels, weather, route, journey, journeyLine, disruption };
+en.start(); (window as any).lb = { e: en, U, live, fleet, world, app, clock, labels, weather, route, journey, journeyLine, disruption, layers: LAYERS };
