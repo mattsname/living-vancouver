@@ -43,7 +43,7 @@ from frame import TILE, fwd, inv             # noqa: E402
 from glb import Glb                          # noqa: E402
 from solids import (Q, check_against_bake, current_height, extrude, polys,       # noqa: E402
                     tri_count)
-from surface import Surface, rasterize_footprint, roof_mask                     # noqa: E402
+from surface import LasSurface, Surface, rasterize_footprint, roof_mask        # noqa: E402
 from tiers import FLOOR, OVERHANG, OVERHANG_FRAC, tiers_for                     # noqa: E402
 
 GEO = os.environ.get('MASSING_GEO', '.geo')
@@ -108,15 +108,21 @@ def osm_for(areas):
 
 # ------------------------------------------------------------------ one building
 
-def describe(row, fp, surf, others, osm_of, addr, perm, heroes):
+def describe(row, fp, surf, others, osm_of, addr, perm, heroes, las=None):
     """Everything the registry and the mesh need about one footprint."""
     (bid, oh, fl, minh, roof_shape, subtype, cls, has_parts, name, _) = row
     area = float(shapely.area(fp))
-    hv, cv, T = surf.patch(fp.bounds)
+    # Class 6 points where the LAS reaches, the 2 m rasters everywhere else. One tile is 1 km
+    # square and an area usually spills off it, so this is per footprint rather than per run,
+    # and the registry records which one answered.
+    src = las if (las is not None and las.covers(fp.bounds)) else surf
+    from_las = src is las
+    hv, cv, T = src.patch(fp.bounds)
     mask = rasterize_footprint(fp, T, hv.shape)
     cells = hv[roof_mask(hv, cv, FLOOR) & mask]
     cells = cells[np.isfinite(cells)]
     cur_h, cur_how = current_height(cells, area, oh, fl)
+    cur_how += ' (class 6)' if from_las else ''
     ts, flags = tiers_for(fp, hv, cv, T, mask=mask, others=others)
     top_from = 'lidar' if ts else ''
     if not ts:
@@ -182,7 +188,7 @@ def describe(row, fp, surf, others, osm_of, addr, perm, heroes):
     lon, lat = (float(v) for v in inv(float(c[0]), float(c[1])))
     return dict(
         id=bid, name=name or '', address=street, addresses=n_addr, area=area,
-        lon=lon, lat=lat,
+        lon=lon, lat=lat, surface='class 6 LAS' if from_las else 'hag2 2 m raster',
         current_height=cur_h, current_from=cur_how,
         overture_height=oh, overture_floors=fl, roof_shape=roof_shape or '',
         top_from=top_from,
@@ -291,6 +297,15 @@ def run(args):
     log(f'{len(picked)} footprints')
     heroes = hero_names()
     surf = Surface()
+    # MASSING_LAS=path/to/491000_5459000.las reads the tiers from classified class 6 points at
+    # MASSING_LAS_RES metres instead of the 2 m rasters, for the ground that tile covers.
+    las = None
+    if os.environ.get('MASSING_LAS'):
+        lp = os.path.expanduser(os.environ['MASSING_LAS'])
+        try:
+            las = LasSurface(lp, res=float(os.environ.get('MASSING_LAS_RES') or 1.0))
+        except Exception as e:
+            log(f'MASSING_LAS={lp} could not be read, falling back to the rasters: {e}')
     addr = city_data.addresses()
     perm = city_data.new_builds()
     log(f'{len(addr[1]):,} addresses, {len(perm[1]):,} post-2022 new-build permits')
@@ -309,7 +324,7 @@ def run(args):
 
     out = []
     for row, fp in picked:
-        b = describe(row, fp, surf, others, osm_of, addr, perm, heroes)
+        b = describe(row, fp, surf, others, osm_of, addr, perm, heroes, las)
         out.append(b)
         log(f'  {(b["name"] or b["address"] or b["id"][:8])[:34]:36s} '
             f'{b["area"]:7.0f} m2  now {b["current_height"]:6.1f} m ({b["current_from"]})  '
@@ -323,8 +338,8 @@ def run(args):
 def write_registry(rows, path):
     cols = ['id', 'name', 'address', 'addresses', 'lon', 'lat', 'area_m2', 'has_model',
             'current_height_m', 'current_from', 'overture_height_m', 'overture_floors',
-            'roof_shape', 'n_tiers', 'tier_levels_m', 'top_m', 'top_from', 'lidar_max_m',
-            'lidar_cells',
+            'roof_shape', 'n_tiers', 'tier_levels_m', 'top_m', 'top_from', 'surface',
+            'lidar_max_m', 'lidar_cells',
             'material', 'material_from', 'wall_colour', 'roof_colour', 'roof_colour_from',
             'overhang_m2', 'rebuilt_permit', 'flags', 'notes']
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
@@ -340,7 +355,8 @@ def write_registry(rows, path):
                 '' if b['overture_floors'] is None else b['overture_floors'],
                 b['roof_shape'], b['n_tiers'],
                 ' '.join(f'{t["level"]:.1f}' for t in b['tiers']),
-                f'{b["top"]:.1f}', b['top_from'], f'{b["lidar_max"]:.1f}', b['cells'],
+                f'{b["top"]:.1f}', b['top_from'], b['surface'],
+                f'{b["lidar_max"]:.1f}', b['cells'],
                 b['material'], b['material_from'],
                 '' if not b['wall_colour'] else '#%02x%02x%02x' % b['wall_colour'],
                 '' if not b['roof_colour'] else '#%02x%02x%02x' % b['roof_colour'],
@@ -460,6 +476,7 @@ def main():
         with_model=sum(1 for b in rows if b['has_model']),
         multi_tier=sum(1 for b in rows if b['n_tiers'] > 1),
         flagged=sum(1 for b in rows if b['flags']),
+        from_class6=sum(1 for b in rows if b['surface'] == 'class 6 LAS'),
         tiles=stats,
         tiers_triangles=sum(s['tiers_triangles'] for s in stats),
         current_triangles=sum(s['current_triangles'] for s in stats),

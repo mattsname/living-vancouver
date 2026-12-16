@@ -40,8 +40,8 @@ PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/draw.py .work/out do
 |---|---|
 | `frame.py` | re-exports `tools/bake/geo.py` so nothing here can drift out of the frame the city is baked in |
 | `area.py` | the trial area, as the quadrilateral through four named street centrelines |
-| `surface.py` | the `hag2` / `chm2` / `dtm10f` mosaics, patched per footprint. Reads class-6 LAS points instead when `MASSING_LAS` names a tile |
-| `tiers.py` | the clustering. `python tiers.py` runs its self-test |
+| `surface.py` | the `hag2` / `chm2` / `dtm10f` mosaics, patched per footprint — and `LasSurface`, which does the same from class 6 LAS points when `MASSING_LAS` names a tile. `python surface.py` runs its self-test |
+| `tiers.py` | the clustering, at whatever resolution the patch's transform says. `python tiers.py` runs its self-test |
 | `solids.py` | extrusion, and a mirror of `bake.py`'s own height rule so the comparison is honest |
 | `look.py` | material class and colour |
 | `ortho.py` | orthophoto patches from the city's ArcGIS imagery basemap |
@@ -107,6 +107,23 @@ Written up in full where they live, because the wrong version of each looks reas
   a 2 m grid as a staircase, and 1.2 m of Douglas-Peucker keeps every step: the towers came out
   corrugated and the tile cost 3.5x the triangles instead of 1.46x. Looking at `draw.py` is what
   found it; no number in `compare.json` said anything was wrong.
+
+## Reading it from the point cloud instead
+
+The 2 m mosaics are what a script can have: the City serves the 2022 cloud from a host that
+answers scripted requests with 403. Given the tile in a browser, the class 6 points are better
+— 1 m or finer, and classified as building at source, so nothing has to be gated against a
+canopy model.
+
+```sh
+# the one tile the trial area needs, fetched in a browser, then:
+unzip -d ~/Downloads ~/Downloads/491000_5459000.zip
+MASSING_LAS=~/Downloads/491000_5459000.las \
+  PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/build.py --area block --out .work/out
+```
+
+The registry's `surface` column says which source answered for each building, and `compare.json`
+counts them. A footprint off the tile falls back to the rasters, so a mixed answer is normal.
 
 ## Looking at both cities at once
 

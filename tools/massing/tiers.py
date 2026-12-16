@@ -38,7 +38,8 @@ import shapely
 GAP = 6.0            # m of empty height between groups before they are separate tiers
 MIN_STEP = 5.0       # m a tier has to stand clear of the one below it to be worth a tier
 MIN_AREA = 20.0      # m2 of ground, as asked: anything smaller is a vent, a lift head or noise
-MIN_CELLS = 5        # at 2 m a 20 m2 tier is 5 cells; fewer than that is not a plane
+MIN_CELLS = 5        # at 2 m a 20 m2 tier is 5 cells; fewer than that is not a plane whatever
+                     # the resolution, so this one stays a count and not an area
 # Douglas-Peucker on a traced outline. 2.5 m, the same tolerance bake.py uses for its mid LOD,
 # and it has to be this large: the outline comes off a 2 m grid as a staircase, and a staircase
 # of 2 m treads departs from its own diagonal by up to 1.41 m, so anything under that keeps
@@ -151,7 +152,12 @@ def tiers_for(fp, hag, canopy, transform, mask=None, others=None):
         return [], flags
     h = hag[inside]
     flags['max_height'] = float(h.max())
-    cells_per_m2 = 1 / 4.0        # one 2 m cell is 4 m2
+    # From the transform, not a constant. The rasters are 2 m, but a patch built from class 6
+    # LAS points is whatever resolution it was asked for, and MIN_AREA is in square metres --
+    # hard-coding 4 m2 a cell would make every area threshold wrong by the square of the
+    # resolution ratio the moment a finer grid turned up.
+    cell_m2 = abs(transform.a * transform.e)
+    cells_per_m2 = 1 / cell_m2
     levels = cluster(h, cells_per_m2)
 
     # Surface that belongs to this building but falls outside its footprint: a cantilever, a
@@ -179,7 +185,7 @@ def tiers_for(fp, hag, canopy, transform, mask=None, others=None):
               if not ring.is_empty else np.zeros_like(mask))
     if levels and collar.any():
         near = roof & collar & (hag > levels[0][0] - MIN_STEP)
-        flags['overhang_m2'] = float(near.sum() * 4.0)
+        flags['overhang_m2'] = float(near.sum() * cell_m2)
 
     out = []
     for lvl, cut, area in levels:

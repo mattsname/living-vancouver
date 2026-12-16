@@ -777,10 +777,16 @@ on a machine that was also running a dev server and a browser.
 ## What needs you
 
 1. **The LiDAR point cloud.** `https://webtransfer.vancouver.ca/opendata/2022LiDAR/491000_5459000.zip`
-   in a browser, into `~/Downloads`. That one tile covers the whole trial area. Then
-   `MASSING_LAS=~/Downloads/491000_5459000.las` and re-run `build.py` to get the tiers from real
-   class-6 points instead of the 2 m surface. The existing `LIDAR_SRC=~/Downloads` path in
-   `fetch_lidar.py` works the same way.
+   in a browser, into `~/Downloads`, then `unzip` it. That one tile covers the whole trial area.
+   `MASSING_LAS=~/Downloads/491000_5459000.las` then reads the tiers from class 6 points at 1 m
+   instead of the 2 m surface, per footprint, falling back to the rasters off the tile's edge.
+   The bake's own `LIDAR_SRC=~/Downloads` takes the `.zip` directly and does not need unzipping.
+
+   *Corrected the morning after:* when this was first written the `MASSING_LAS` hook did not
+   exist — `las_points()` was in `surface.py` and nothing called it, so the sentence above
+   described something that would have done nothing. `LasSurface` is the hook, and
+   `python tools/massing/surface.py` checks the whole path against a synthetic tile so the
+   1.5 GB download is not the first time it runs.
 2. **The 2022 orthophoto, if you want the roofs read from 2022 rather than 2018.** Same host,
    same browser workaround, and it needs a MrSID or ECW reader — a GDAL built with those drivers,
    or a one-off conversion to GeoTIFF. Not worth it unless the four-year gap bothers you.
