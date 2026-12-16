@@ -43,6 +43,14 @@ const server = createServer(async (req, res) => {
   const origin = req.headers.origin ?? '';
   if (!cors(res, origin)) { res.writeHead(403).end('origin not allowed'); return; }
   if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
+  // The edit mode asks for the running total on open. The dev server's publicDir is
+  // web/static, so /removals.json is not served there and the file has to come from here.
+  if (req.method === 'GET' && req.url === '/removals') {
+    let doc = { buildings: [] };
+    try { doc = JSON.parse(await readFile(FILE, 'utf8')); } catch { /* no file yet */ }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(doc));
+    return;
+  }
   if (req.method !== 'POST' || req.url !== '/removals') { res.writeHead(404).end(); return; }
   let body = '';
   for await (const c of req) {

@@ -184,7 +184,10 @@ than the city draws them**:
 | Three Harbour Green | 15.0 m | 114.4 m |
 | Marriott Pinnacle Downtown | 19.7 m | 113.6 m |
 | Two Harbour Green | 12.0 m | 101.7 m |
-| Fairmont Hotel Vancouver | 15.0 m | 91.2 m |
+| CF Pacific Centre | 78.6 m | 127.4 m |
+| Fairmont Hotel Vancouver | 15.0 m | 91.2 m — *the one of the 17 tonight's cherry-picks already fix: `hotel-vancouver.obj` now stands in for it* |
+
+Sixteen of the seventeen have no hand-made model and are still drawn as their podiums.
 
 **Why.** 13 of those 17 have `has_parts` set in Overture. Overture splits those buildings into a
 low parent footprint plus separate `building_part` records carrying the tower, and
@@ -282,6 +285,10 @@ while the wall takes 42%, because the wall still has to carry the window bands a
 that a flat colour would wash out. **No photo textures.** Tiles baked before this carry no `c`
 section and are unchanged: `defaultAttributeValues` reads the attribute as zero, which the
 shader takes as "nothing measured".
+
+The shader reads `c` wherever it finds it, but **`bake.py` does not write one yet** — only
+`tools/massing/build.py` does. That is part of wiring the massing into the bake proper, which I
+did not start; see [What needs you](#what-needs-you).
 
 The orthophoto is **April 2018, not 2022** — see [What needs you](#what-needs-you).
 

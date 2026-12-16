@@ -35,6 +35,8 @@ export function enabled(): boolean {
 }
 
 const PEN = 'M4 20l4-1 10-10-3-3L5 16zM15 5l3 3';
+/** tools/dev/removals.mjs, which somebody has to start. Localhost by construction. */
+const WRITER = 'http://127.0.0.1:8799/removals';
 
 export class EditMode {
   private on = false;
@@ -74,14 +76,22 @@ export class EditMode {
     void this.load();
   }
 
-  /** Whatever is already committed, so the panel can show the running total. */
+  /** Whatever is already committed, so the panel can show the running total.
+   *
+   *  The writer first, because the dev server's publicDir is web/static and the repository
+   *  root is not served from anywhere; /removals.json is the fallback for a build where it
+   *  happens to be. Neither being there is fine — the panel starts at zero.
+   */
   private async load() {
-    try {
-      const r = await fetch('/removals.json', { cache: 'no-cache' });
-      if (!r.ok) return;
-      const j = await r.json();
-      this.removals = (Array.isArray(j) ? j : j.buildings ?? []).map(String);
-    } catch { /* the file may not be served; the panel just starts at zero */ }
+    for (const url of [WRITER, '/removals.json']) {
+      try {
+        const r = await fetch(url, { cache: 'no-cache' });
+        if (!r.ok) continue;
+        const j = await r.json();
+        this.removals = (Array.isArray(j) ? j : j.buildings ?? []).map(String);
+        return;
+      } catch { /* try the next */ }
+    }
   }
 
   toggle() {
@@ -209,7 +219,7 @@ export class EditMode {
   /** Hand the file to the dev writer, if one is listening. Returns false when none is. */
   private async save(): Promise<boolean> {
     try {
-      const r = await fetch('http://127.0.0.1:8799/removals', {
+      const r = await fetch(WRITER, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify(this.file()),
       });

@@ -1,0 +1,113 @@
+# tools/massing
+
+Reads a downtown roof as a stack of tiers instead of as one number, and says what the buildings
+under it are made of, what colour they are and where they are.
+
+This is a trial, run beside the bake rather than inside it. `tools/bake/bake.py` still draws
+every building as a single prism; everything here writes into `.work/` and is compared against
+that. Wiring it in is a separate decision — see the bottom of this file.
+
+## Why
+
+`bake.py` gives a footprint one height: the 80th percentile of the height-above-ground cells
+inside it, unless Overture states a `height`, in which case Overture wins outright. For the
+house stock that is the right answer. Downtown it is not, and it fails in a way that is easy to
+miss because the buildings are still *there*:
+
+| | Overture says | the LiDAR surface says |
+|---|---|---|
+| Park Place, 666 Burrard | 25.0 m | 140 m over a 20 m podium |
+| Granville Square | 15.0 m | 133 m |
+| Jameson House | 10.0 m | 117 m |
+| Quadra Club | 17.3 m | 142 m |
+
+Seventeen buildings on the downtown tile are at least 40 m taller than the city draws them.
+Thirteen of those have Overture **building parts** — Overture splits the building into a low
+parent footprint plus separate `building_part` records carrying the tower, and
+`fetch_overture.py` fetches only the parent. So the `height` on those rows is the podium's.
+
+Reading the surface fixes all seventeen, including the four with no parts and no height at all.
+
+## The modules
+
+| | |
+|---|---|
+| `frame.py` | re-exports `tools/bake/geo.py` so nothing here can drift out of the frame the city is baked in |
+| `area.py` | the trial area, as the quadrilateral through four named street centrelines |
+| `surface.py` | the `hag2` / `chm2` / `dtm10f` mosaics, patched per footprint. Reads class-6 LAS points instead when `MASSING_LAS` names a tile |
+| `tiers.py` | the clustering. `python tiers.py` runs its self-test |
+| `solids.py` | extrusion, and a mirror of `bake.py`'s own height rule so the comparison is honest |
+| `look.py` | material class and colour |
+| `ortho.py` | orthophoto patches from the city's ArcGIS imagery basemap |
+| `osm_tags.py` | the building tags `osm_extract.py` throws away: `building:material`, `addr:*`, `roof:*` |
+| `city_data.py` | `property-addresses` and `issued-building-permits` |
+| `glb.py` | a small quantised-glTF writer, with `_BUILDING_ID` on every vertex |
+| `build.py` | the run: registry, meshes, comparison |
+| `photos.py` | which buildings have usable Wikimedia Commons photography. Lists only |
+| `shoreline.py` | footprints over water. Lists only |
+
+## Running it
+
+```sh
+# one downtown block
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/build.py --area block --out .work/out
+
+# a whole bake tile, which is where numbers worth quoting come from
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/build.py --tile 0 0 --out .work/tile00
+```
+
+First run of `--tile` builds an OSM tag cache, which streams the whole 1.25 GB BC extract and
+takes about nine minutes. `--no-osm` skips it. Everything else is cached and a repeat run is
+about ten seconds.
+
+Out of `--out`:
+
+| | |
+|---|---|
+| `registry.csv` | one row per building, 24 columns, including the height the city is built with **today** and which rule decided it |
+| `massing/<tx>_<ty>.bin.gz` | the tier mesh in the engine's own tile format, plus a `c` section carrying the measured colour |
+| `massing/<tx>_<ty>.glb.gz` | the same geometry as quantised glTF |
+| `current/<tx>_<ty>.bin.gz` | the same buildings as the bake draws them, written out so the byte figures are measured and not estimated |
+| `compare.json` | triangles and bytes, tiers against the current prism |
+
+## What it costs
+
+Tile `0_0` and neighbours, 278 buildings, 64 of them multi-tier:
+
+| | Tiers | As baked today |
+|---|---|---|
+| Triangles | 25,952 | 7,449 |
+| `.bin.gz` | 44,419 B | 24,412 B |
+
+The worst case. Downtown is where multi-tier buildings are; a street of houses is one prism
+either way and costs the same.
+
+## Things that took more than one try
+
+Written up in full where they live, because the wrong version of each looks reasonable:
+
+- **A tier needs two numbers** (`tiers.cluster`). Where to extrude to must ignore what stands on
+  a roof; where the tier's ground starts must ignore what hangs below it. One percentile cannot
+  do both.
+- **A sloping wall is not a staircase** (`tiers._drop_slopes`). A chamfered crown clusters into
+  a group per cell of slope. A tier only survives if the terrace it leaves still has something
+  in the middle after eroding 3 m.
+- **The overhang test fired on 97% of buildings** at first. Downtown blocks are party wall to
+  party wall, and a 2 m grid gives every building a one-cell halo of its own wall.
+- **A geotagged photograph is not a photograph of this building** (`photos.verdict`). Within
+  50 m of a downtown footprint, most of them are of something else.
+
+## Wiring it into the bake
+
+Not done, on purpose — it is a full-city rebuild and a decision about what the city should look
+like. What it would take:
+
+1. `fetch_overture.py` to keep `id` (it already does) and `bake.py` to call `tiers_for` instead
+   of `current_height`. The tile writer already handles the extra sections.
+2. `bake.py` to emit the `c` colour section. `web/src/engine/buildings.ts` already reads it and
+   treats its absence as "use the palette", so this can land tile by tile.
+3. A decision on the flagged buildings. 116 of 278 downtown carry one, and the ones worth
+   acting on are the 17 height disagreements.
+
+The alternative route to the same place is reading Overture's `building_part` theme, which would
+fix 13 of the 17 and none of the rest.

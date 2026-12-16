@@ -251,5 +251,74 @@
    "result": "23 MB download reprojected to a 5 m vegetation mask over the frame, 36.9% vegetation; measured over tall HRDEM cells it calls Westshore 0.0% vegetation and Delta farmland 67.2%, which is the separation the structure pass needs"
   },
   "limitations": "Used only as a negative gate -- is this tall thing a plant? -- never as a source of geometry. It cannot answer the positive question: it classifies the reclaimed ground under Deltaport and Westshore as Water for 73-82% of their tall cells. Three to six years older than the HRDEM it gates, so it knows nothing built since 2020."
+ },
+ {
+  "id": "vancouver-property-addresses",
+  "name": "Property addresses",
+  "provider": "City of Vancouver",
+  "category": "Geodata",
+  "docs": "https://opendata.vancouver.ca/explore/dataset/property-addresses/information/",
+  "endpoint": "https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/property-addresses/exports/csv",
+  "dataType": "Civic address points: number, street, parcel id, local area",
+  "coverage": "City of Vancouver",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published",
+  "updateFrequency": "Weekly",
+  "observedLatency": null,
+  "license": "Open Government Licence - Vancouver",
+  "class": "static",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-15",
+   "result": "99,705 address points; joined to footprints by containment, 227 of the 278 buildings on the downtown tile get one"
+  },
+  "limitations": "City of Vancouver only -- nothing on the North Shore, in Richmond, or anywhere the port or an extended frame would reach. A tower carries one point per strata lot, so the registry keeps the lowest street number and a count"
+ },
+ {
+  "id": "vancouver-building-permits",
+  "name": "Issued building permits",
+  "provider": "City of Vancouver",
+  "category": "Civic",
+  "docs": "https://opendata.vancouver.ca/explore/dataset/issued-building-permits/information/",
+  "endpoint": "https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/issued-building-permits/exports/csv",
+  "dataType": "Permit number, type of work, issue year, project value, address, point geometry",
+  "coverage": "City of Vancouver",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published",
+  "updateFrequency": "Daily",
+  "observedLatency": null,
+  "license": "Open Government Licence - Vancouver",
+  "class": "historical",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-15",
+   "result": "52,978 permits; 9,397 are 'New Building' or demolition issued 2022 or later, which is how the massing flags a footprint the 2022 point cloud may predate"
+  },
+  "limitations": "'Addition / Alteration' is useless as a flag -- it covers a tenant fit-out and a window replacement, and nearly every downtown building has one. Geocoded to the civic address at the street line, not to the building, so the test is a 12 m collar"
+ },
+ {
+  "id": "vancouver-imagery-basemap",
+  "name": "Imagery basemap (April 2018)",
+  "provider": "City of Vancouver",
+  "category": "Geodata",
+  "docs": "https://maps.vancouver.ca/server/rest/services/Basemap/april_2018/MapServer",
+  "endpoint": "https://maps.vancouver.ca/server/rest/services/Basemap/april_2018/MapServer/export",
+  "dataType": "True-colour orthoimagery, tiled map service",
+  "coverage": "City of Vancouver",
+  "auth": "None",
+  "pricing": "Free",
+  "rateLimit": "None published",
+  "updateFrequency": "Static",
+  "observedLatency": null,
+  "license": "Open Government Licence - Vancouver",
+  "class": "static",
+  "status": "baked",
+  "tested": {
+   "at": "2026-12-15",
+   "result": "~0.4 m/px over downtown; the median inside an eroded footprint gives every building on the downtown tile a measured roof colour, carried to the shader as four bytes a vertex"
+  },
+  "limitations": "Stands in for the 2022 orthophoto, which is published only as MrSID and ECW from webtransfer.vancouver.ca -- a host behind Cloudflare that answers a scripted request with 403, and formats rasterio cannot open without a GDAL built against proprietary SDKs. Four years older than the point cloud: fine for roof colour, wrong for anything about change, which is why post-2022 construction is flagged from permits instead"
  }
 ]
