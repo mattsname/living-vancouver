@@ -816,6 +816,19 @@ if os.path.exists(_RM):
     except Exception as _e:
         log(f'removals.json unreadable, removing nothing: {_e}')
 if REMOVED: log('removals', len(REMOVED), 'buildings from removals.json')
+# Read a roof as a stack of tiers instead of as one height. Off by default, so a plain bake is
+# byte for byte what it was; BAKE_TIERS=1 turns it on.
+#
+# Opt-in because it changes what the city looks like, not just how it is built. The reading is
+# better -- Overture states 25 m for Park Place and the surface has 140, and 17 buildings on the
+# downtown tile are at least 40 m taller than the single prism draws them -- but it is the kind
+# of better that somebody should look at before it becomes the default. tools/massing/README.md
+# has the before and after, the triangle count and what is still missing.
+TIERS = os.environ.get('BAKE_TIERS') == '1'
+if TIERS:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'massing'))
+    import tiers as _tiers
+    log('BAKE_TIERS=1: roofs read as tiers (tools/massing/tiers.py)')
 class BMesh:
     def __init__(s): s.p = []; s.a = []; s.i = []; s.n = 0; s.info = []
     def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0):
@@ -879,6 +892,13 @@ def building_tile(tx, ty):
         r0 = int((N_END - (n0 + TILE + 20)) / 2); c0 = int((x0 - 20 - GX0) / 2); H = np.full((520, 520), 65535, 'u2')
         rr, cc = slice(max(r0, 0), min(r0 + 520, HAG.shape[0])), slice(max(c0, 0), min(c0 + 520, HAG.shape[1])); H[rr.start - r0:rr.stop - r0, cc.start - c0:cc.stop - c0] = HAG[rr, cc]
         order = np.argsort(lab, axis=None, kind='stable'); sl = lab.ravel()[order]; sh = H.ravel()[order]
+        # the same window again as metres and NaN, plus the canopy beside it, which is what
+        # tiers_for wants. Only built when it is going to be used.
+        if TIERS:
+            Hm = np.where(H == 65535, np.nan, H).astype('f4') / 10
+            Cm = np.zeros((520, 520), 'f4'); Cm[rr.start - r0:rr.stop - r0, cc.start - c0:cc.stop - c0] = CAN[rr, cc]
+            Cm = np.where(Cm > 60000, 0, Cm) / 10
+            others = shapely.union_all(gs)
         for i, k in enumerate(ks):
             hgt, fl, minh, rs, sub, cls, parts, name, _, oid = rows[k]; g = gs[i]; a, b = np.searchsorted(sl, [i + 1, i + 2]); cell = sh[a:b]; x, n = cent[k]
             if BAREA[k] < 12: continue
@@ -896,6 +916,31 @@ def building_tile(tx, ty):
             if h is None: h = 3.2 if BAREA[k] < 40 else 7.5 if BAREA[k] < 400 else 8; est = True
             h = float(np.clip(h, 2.4, 260)); r = rnd01(x, n); parts_ = list(polys(g))
             lm = landmark(name)
+            # ---- tiers, when asked for. One footprint, several stacked prisms.
+            if TIERS:
+                ts, tf = _tiers.tiers_for(g, Hm, Cm, T, others=others)
+                # Overture's height is kept for the top tier where the surface agrees with it:
+                # a percentile of a pitched crown comes in a few metres low. Where they
+                # disagree badly the surface wins, which is the whole point.
+                if ts and hgt and abs(hgt - tf['max_height']) <= max(6.0, .12 * tf['max_height']):
+                    ts[-1]['level'] = float(hgt)
+                if ts:
+                    cg = shapely.get_coordinates(g); z0 = float(height(cg[:, 0], cg[:, 1]).min())
+                    sty, tint = (STY[lm[0]], lm[1]) if lm else (STY[style(hood_at(x, n), ts[-1]['level'], BAREA[k], cls or '', sub or '', r)], 0)
+                    top = z0 + ts[-1]['level']
+                    rec(*g.bounds, z0, top, name or '', bk)
+                    floor = z0
+                    for ti, t_ in enumerate(ts):
+                        lvl = z0 + t_['level']
+                        if lvl <= floor + .5: continue
+                        for part in t_['parts']:
+                            for p in polys(part):
+                                v, t = extrude(p, floor, lvl, 3.0 if ti == 0 else 1.0)
+                                B.add(v, z0, sty, r, t, top, ox, on, tint)
+                        floor = lvl
+                    emit_mid(max(parts_, key=lambda q: q.area), z0, top, sty, r, tint)
+                    continue
+                # no tierable surface: fall through to the single prism, as before
             for p in parts_:
                 c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area; o = obb(p)
                 sty, tint = (STY[lm[0]], lm[1]) if lm else (STY[style(hood_at(x, n), h, area, cls or '', sub or '', r)], 0)
@@ -1049,10 +1094,21 @@ def building_tile(tx, ty):
         r = rnd01(ax, an)
         B.add(V, base, sty, r, md['idx'].reshape(-1), top, ox, on, tint)
         rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, nm, 'model:' + md['name'])
-        # the mid LOD gets the model's footprint as a prism, not the model: at that distance it
-        # is a few pixels wide and the point of the m/ mesh is to be cheap
-        hull = shapely.MultiPoint(V[:, :2]).convex_hull
-        if hull.geom_type == 'Polygon' and hull.area > 1: emit_mid(hull, base, top, sty, r, tint)
+        # The mid and far meshes get the model itself, not a simplification of it.
+        #
+        # The first attempt put its convex hull through emit_mid(), on the reasoning that the
+        # m/ mesh exists to be cheap and a landmark is a few pixels wide at that distance. The
+        # hull of Canada Place is a 567 m slab, and extruded from its base to the top of its
+        # masts it drew a featureless white wall 60 m high across the whole of Coal Harbour --
+        # which is what the city showed the moment the camera stepped past FULL.
+        #
+        # There is no cheap shape that stands in for a landmark. The reason a model exists at
+        # all is that no generated form matches it, and that is as true at 2 km as at 200 m.
+        # Nineteen models is about 25,000 triangles against the 94,908 vertices phase 1's far
+        # mesh already carries, and they are exactly the things worth seeing from far away.
+        idx = md['idx'].reshape(-1)
+        M.add(V, base, sty, r, idx, top, ox, on, tint)
+        tall.append((V, base, sty, r, idx, top, float(shapely.MultiPoint(V[:, :2]).convex_hull.area), tint))
     out = None
     if B.n:
         nl = [''] * (len(names) + 1)
@@ -1198,9 +1254,19 @@ if __name__ == '__main__':
                 if mn: man['m'].append((tx, ty))
                 if tn or ln: man['t'].append((tx, ty))
                 far[(math.floor(tx / 4), math.floor(ty / 4))] += keep
+    # A far tile is 4 km and its coordinates are int16 at 1/16 m from its centre, so anything
+    # past 2047.9 m is outside what the format can say. A 4 km tile reaches 2000 m, which left
+    # 48 m of headroom and was always true -- until models started reaching the far mesh. Lions
+    # Gate is 864 m end to end and sits 1,559 m from its far tile's centre, so it clears by
+    # about 50 m. B.add clips rather than wraps, which would smear a bridge into a wall, so
+    # anything that would clip is dropped and said out loud instead.
     for (tx, ty), items in far.items():
         B = BMesh(); ox, on = tx * 4000 + 2000, ty * 4000 + 2000
-        for v, z0, sty, r, i, top, a, tint in items: B.add(v, z0, sty, r, i, top, ox, on, tint)
+        for v, z0, sty, r, i, top, a, tint in items:
+            if max(np.abs(v[:, 0] - ox).max(), np.abs(v[:, 1] - on).max()) > 2040:
+                log(f'  far tile {tx}_{ty}: dropped a {a:.0f} m2 item that reaches past what '
+                    'an int16 tile can hold'); continue
+            B.add(v, z0, sty, r, i, top, ox, on, tint)
         if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
     HG16 = np.round(HG * Q).astype('<i2')
     open(f'{OUT}/height.bin.gz', 'wb').write(gzip.compress(HG16.tobytes(), 6))

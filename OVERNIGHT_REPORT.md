@@ -11,7 +11,7 @@ deployed, nothing written into `~/living-vancouver` or `.geo`. Twelve commits on
 | | |
 |---|---|
 | **Port commits brought across** | 12 of 13. Skipped `6670ee4` (port UX) and the `deploy/city.env` hunk of `0344e72`. |
-| **Massing trial** | Built. Burrard–Hornby, W Georgia–Dunsmuir, plus the whole of tile `0_0` for numbers. 1.46× the triangles, 1.35× the bytes. |
+| **Massing trial** | Built, and wired into the bake behind `BAKE_TIERS=1` so the city can actually be looked at both ways. 1.46× the triangles, 1.35× the bytes. |
 | **Biggest finding** | The city draws most of downtown's towers as their own podiums. Overture gives Granville Square 15 m, Jameson House 10 m, the Fairmont Hotel Vancouver 15 m, Park Place 25 m — and Overture wins over the LiDAR in `bake.py`. 17 buildings on tile `0_0` are at least 40 m taller than the city draws them; 13 of those have Overture *building parts* the bake has never read. |
 | **Shoreline** | 211 footprints over water listed, 126 kept, 85 unexplained. **Nothing removed.** `removals.json` ships empty. |
 | **Gulf Islands** | Plan written. HRDEM block `1_3` covers the islands; the bake currently reads only `2_3`, which stops at −123.54. |
@@ -219,7 +219,7 @@ covers the 4 buildings with no parts, and the ones with no Overture height at al
    plane is, robust to the lift overrun and the mast standing on it) and a `cut` (the middle of
    the empty band below the group — where the tier's ground starts, robust to the parapet and
    the edge cells that read low).
-4. Trace the region at or above `cut` with `rasterio.features.shapes`, simplify by 1.2 m,
+4. Trace the region at or above `cut` with `rasterio.features.shapes`, simplify by 2.5 m,
    **then** clip to the footprint — in that order, so the building's own wall survives as the
    outline instead of having its corners rounded off.
 5. Extrude each tier from the top of the one below. The regions nest by construction (everything
@@ -236,6 +236,10 @@ Two things took several passes and are written up in the file where they live:
   only survives if the terrace it leaves — its ground minus the tier above's — still has
   something in the middle after eroding 3 m. That turns Park Place's five spurious crown steps
   into what it is: a tower on a podium.
+- **The outline tolerance has to beat the grid.** 1.2 m of Douglas-Peucker on a staircase of
+  2 m treads keeps every step, because a step departs from its own diagonal by 1.41 m. The
+  towers came out corrugated and the tile cost 3.5× the triangles instead of 1.46×. Nothing in
+  `compare.json` said so; the drawing did.
 
 **Overture is not thrown away.** Where its stated height agrees with the surface (within 6 m or
 12%), it is used for the top tier, because the surface's percentile comes in a few metres low on
@@ -295,8 +299,17 @@ section and are unchanged: `defaultAttributeValues` reads the attribute as zero,
 shader takes as "nothing measured".
 
 The shader reads `c` wherever it finds it, but **`bake.py` does not write one yet** — only
-`tools/massing/build.py` does. That is part of wiring the massing into the bake proper, which I
-did not start; see [What needs you](#what-needs-you).
+`tools/massing/build.py` does. See [What needs you](#what-needs-you).
+
+### In the bake, behind a flag
+
+`BAKE_TIERS=1` makes `bake.py` read roofs as tiers. Off by default, so a plain `sh tools/bake.sh`
+is byte for byte what it was; on, the whole city is built this way and can be flown through.
+That is how the screenshots below were taken — two phase-1 bakes from the same sources, three
+minutes each, differing only in the flag.
+
+Opt-in because it changes what the city *looks like*, not just how it is built. That is a
+decision, not a flag.
 
 The orthophoto is **April 2018, not 2022** — see [What needs you](#what-needs-you).
 
@@ -402,6 +415,20 @@ marina, `floating=yes`, houseboat, boathouse, or named for one.
 
 The genuinely wrong ones are in there, but so is a working port, and a rule that deleted the
 list would be wrong more often than right. Hence the second half.
+
+`tools/massing/shore_sheet.py` draws them on the city's imagery basemap so they can be judged
+by eye — kept in green, unexplained in red, clustered at 70 m so a wharf is one sheet, sorted
+by unexplained area. Ten sheets in `docs/shoreline/`.
+
+![The fourteen biggest unexplained footprints: the covered moorage in Coal Harbour](docs/shoreline/00.png)
+
+21,713 m² of real, roofed structures standing over water, every one of them "unexplained"
+because OSM has not tagged the moorage as a marina. This is the sheet that settles the question
+of whether the list could have been deleted as a batch.
+
+Two of the ten sheets come out on a blank ground: the April 2018 basemap stops before the
+Fraser north arm, where half the float homes are, and does not cross Burrard Inlet to the North
+Shore. The outlines are still drawn and the sheet says so.
 
 ### The manual tool — dev-only edit mode
 
@@ -592,6 +619,13 @@ Four things, in order of how much they matter:
 
 ---
 
+## Screenshots
+
+See §2 for the massing figures (`docs/massing/block.png`, `docs/massing/downtown.png`) and §3
+for the shoreline sheets (`docs/shoreline/*.png`). The in-city screenshots are below.
+
+<!--SHOTS-->
+
 ## Decisions I made
 
 1. **Used the 2 m LiDAR rasters, not class-6 points.** Asked for "classified LiDAR 2022 building
@@ -655,9 +689,11 @@ Four things, in order of how much they matter:
 4. **A judgement call on the 85 over-water buildings.** The tool is built and
    `removals.json` is empty by design. `.work/out/over-water.geojson` drops into any map viewer
    if you would rather look at them on a map than in the city.
-5. **Whether to wire the massing into the bake proper.** `tools/massing/build.py` writes tiles
-   the engine can read, but `bake.py` still produces the single-prism version. Merging them is
-   a day's work and a full-city bake; I did not start it without you.
+5. **Whether `BAKE_TIERS=1` should become the default.** It is opt-in: a plain `sh tools/bake.sh`
+   is exactly what it was. Turning it on changes what the city looks like, and that is your
+   call, not a flag's. What is still missing before it could be the default: `bake.py` does not
+   emit the `c` colour section (only `tools/massing/build.py` does), and the 116 flagged
+   buildings on the downtown tile have not been looked at.
 
 ---
 
