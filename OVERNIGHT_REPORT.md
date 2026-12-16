@@ -382,6 +382,50 @@ shader takes as "nothing measured".
 The shader reads `c` wherever it finds it, but **`bake.py` does not write one yet** — only
 `tools/massing/build.py` does. See [What needs you](#what-needs-you).
 
+### Material, windows and colour in `BAKE_TIERS=1`
+
+| | palette material | facade window bands | measured roof colour |
+|---|---|---|---|
+| generated footprint | yes | yes | yes, with `BAKE_COLOUR` |
+| hand-made model | yes, from `models.json` | yes, except four | yes, with `BAKE_COLOUR` |
+
+The first two were already true and are not new: the tier path passes `sty` and `tint` to
+`B.add` exactly as the single-prism path does, and the shader derives its window grid from the
+quantised facade bearing and from `pos4.w`, the height above the building's base. Every tier of
+a building is added with the same base, so the bands keep counting from the ground instead of
+restarting at each step. Verified on the baked tiles: both bakes carry nine styles, tints 0, 2
+and 9, `attr.z` to 172 m and **no vertex with a zero height**, which is the only thing that
+would make bands impossible.
+
+The four models with no window grid are `bc-place`, `canada-place`, `convention-centre-west`
+and `science-world`. They declare `material: structure`, which is style 8, which sets `wf = 0.`
+That is correct for masts, sails, a geodesic dome and a green roof.
+
+**The measured colour was the one that was missing.** `bake.py` never wrote the `c` section —
+it existed only in `tools/massing/build.py`, so the city never showed it whatever the flag said.
+Fixed: the bake writes it now, for generated buildings and hand-made models alike, under
+`BAKE_COLOUR` (which follows `BAKE_TIERS` unless set).
+
+![measured roof colour](docs/city/colour.jpg)
+
+13,128 of 18,393 vertices on the downtown tile carry a colour, in 257 distinct values. The
+29% without are the structures read off the LiDAR surface, which get none on purpose — a crane
+is mostly sky, and a median over one returns the asphalt underneath.
+
+Three things had to be measured to make it affordable, and one of them changed the look:
+
+- **patch resolution.** 0.5 m/px had fetched 288 MB of PNG before the bake was a fifth done.
+  Against that baseline over seven downtown buildings, 1 m/px moves the worst single channel by
+  9 of 255 and 2 m by 25. 1 m, for a quarter of the pixels.
+- **patch keying.** Snapping the footprint's box to a 500 m grid keyed on which squares it
+  *touched*, so a building lying across a line asked for a 1000 m patch of its own and the
+  downtown tile wanted eighteen fetches. Keying on the centre with a 300 m margin makes it
+  nine: 278 buildings coloured in 42 s including the fetching, 21 MB cached.
+- **how much of it reaches the walls.** The first version mixed 33% of the roof colour into the
+  facade and the glass visibly lost its blue — which is the thing that makes Vancouver's
+  skyline read. 18% keeps the correlation without overriding the material. The orthophoto
+  cannot see walls at all, so this is a hint, not a measurement.
+
 ### In the bake, behind a flag
 
 `BAKE_TIERS=1` makes `bake.py` read roofs as tiers. Off by default, so a plain `sh tools/bake.sh`

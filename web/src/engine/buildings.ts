@@ -44,7 +44,7 @@ void main(){
          and the wall only a little, because the wall still has to carry window bands and
          floor lines that a flat colour would wash out. */}
   if(vC.a>.002){ vec3 mc=vC.rgb*vC.rgb; ${'' /* sRGB to something nearer linear, cheaply */}
-    roof=mix(roof,mc,min(vC.a*1.25,.85)); wall=mix(wall,mc,vC.a*.42); }
+    roof=mix(roof,mc,min(vC.a*1.25,.85)); wall=mix(wall,mc,vC.a*.18); }
   wall=mix(vec3(dot(wall,vec3(.333))),wall,.92); wall*=.92+.18*r3;
   float up=N.y, spec=0.; vec3 alb; vec3 emit=vec3(0.); float ao=1.;
   if(up>.32){ alb=roof*(.9+.2*r3); float pitched=1.-smoothstep(.93,.985,up); alb*=.94+.1*noise(vP.xz*.07+r);
