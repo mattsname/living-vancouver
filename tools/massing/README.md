@@ -145,17 +145,41 @@ CITY_DIR=.work/city-tiers npx vite --config web/vite.config.ts --port 5181 &   #
 server prints which city it is serving on startup. The URL hash is `#x,z,dist,az,tilt`, so the
 same hash on both ports is the same camera.
 
-## Wiring it into the bake
+## In the bake
 
-Not done, on purpose — it is a full-city rebuild and a decision about what the city should look
-like. What it would take:
+Two flags, both off by default, so a plain `sh tools/bake.sh` is what it always was:
 
-1. `fetch_overture.py` to keep `id` (it already does) and `bake.py` to call `tiers_for` instead
-   of `current_height`. The tile writer already handles the extra sections.
-2. `bake.py` to emit the `c` colour section. `web/src/engine/buildings.ts` already reads it and
-   treats its absence as "use the palette", so this can land tile by tile.
-3. A decision on the flagged buildings. 116 of 278 downtown carry one, and the ones worth
+| | |
+|---|---|
+| `BAKE_TIERS=1` | roofs read as tiers, through `tiers.py` |
+| `BAKE_COLOUR` | roof colour measured off the imagery. Follows `BAKE_TIERS` unless set |
+
+What each gives a building, generated or hand-made alike:
+
+| | palette material | facade window bands | measured colour |
+|---|---|---|---|
+| generated footprint | yes | yes | with `BAKE_COLOUR` |
+| hand-made model | yes, from `models.json` | yes — except the four that declare `structure` | with `BAKE_COLOUR` |
+
+The four are `bc-place`, `canada-place`, `convention-centre-west` and `science-world`. Style 8
+sets `wf = 0.` in the shader, so no window grid is drawn — correct for masts, sails, a geodesic
+dome and a green roof, none of which have one.
+
+Window bands stay continuous across a tier boundary because every tier of a building is added
+with the same `base`, so `pos4.w` keeps counting from the ground rather than restarting at each
+step, and `attr.z` carries the whole building's height.
+
+Colour is the one part of the bake that talks to a network. It degrades rather than fails: a
+patch that will not fetch leaves those buildings on the palette. Patches are cached under
+`.work/ortho` by bounding box, so a second bake over the same ground costs nothing.
+
+### What it would still take to be the default
+
+1. A decision on the flagged buildings. 116 of 278 downtown carry one, and the ones worth
    acting on are the 17 height disagreements.
+2. A full-city bake, which is about four hours.
+3. Probably `GAP` made relative to the sample spacing rather than an absolute 6 m — see the
+   resolution note in the overnight report.
 
-The alternative route to the same place is reading Overture's `building_part` theme, which would
-fix 13 of the 17 and none of the rest.
+The alternative route to the heights alone is reading Overture's `building_part` theme, which
+would fix 13 of the 17 and none of the rest.
