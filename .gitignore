@@ -40,3 +40,4 @@ tools/bake/models/reference/*
 # the massing trial's working directory: downloaded city datasets, orthophoto patches, the
 # meshes it writes to compare. Everything in here is rebuilt by tools/massing/build.py.
 .work/
+/.geo
