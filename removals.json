@@ -1,0 +1,4 @@
+{
+ "note": "Buildings the bake leaves out. A key is the first 12 hex digits of an Overture building id, which is stable across rebuilds and Overture releases. Written by the dev edit mode (web/src/ui/edit.ts, shift+E on localhost) through tools/dev/removals.mjs, and read by tools/bake/bake.py. To restore a building, take its key out of this list and bake again. tools/massing/shoreline.py lists candidates; it never writes here.",
+ "buildings": []
+}

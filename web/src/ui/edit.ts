@@ -1,0 +1,235 @@
+/** Dev-only edit mode: draw round the buildings that should not be there, and write them down.
+ *
+ *  The automatic pass (tools/massing/shoreline.py) can say which footprints are over water. It
+ *  cannot say which of those is wrong -- a float home is over water and belongs there, a canopy
+ *  traced off the sea beside a wharf is over water and does not -- and no rule will tell them
+ *  apart reliably enough to delete on. So the rule produces a list and a person produces the
+ *  judgement, and this is where the judgement is made: fly to it, draw round it, look at what
+ *  lit up, confirm.
+ *
+ *  What a confirmation does is add the buildings' keys to removals.json, which the bake reads
+ *  and respects on every rebuild (REMOVED in tools/bake/bake.py). The key is the first twelve
+ *  hex digits of the building's Overture id, so it survives a rebuild, a new Overture release
+ *  and a change of area.
+ *
+ *  Never in a public build. The mode only exists when the page is served from localhost, or
+ *  when ?edit=1 is on a URL that is already localhost; `enabled()` is the whole of that test
+ *  and it is checked before anything here is constructed. On vancouver.mattsname.com there is
+ *  no button, no key binding and no panel.
+ *
+ *  To undo: take the key out of removals.json and bake again. Nothing here deletes anything on
+ *  its own -- "hide" is a shader preview, and the file is the only state. There is also an
+ *  Undo in the panel for the last confirmation of this session.
+ */
+import type { Engine } from '../engine/engine.ts';
+import { h, svg } from './dom.ts';
+
+type Found = { key: string; name: string; x: number; z: number; box: [number, number, number, number]; base: number; top: number };
+
+/** Localhost only. A query flag cannot turn this on anywhere else. */
+export function enabled(): boolean {
+  const host = location.hostname;
+  const local = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  if (!local) return false;
+  return new URLSearchParams(location.search).get('edit') === '1' || location.port === '5173';
+}
+
+const PEN = 'M4 20l4-1 10-10-3-3L5 16zM15 5l3 3';
+
+export class EditMode {
+  private on = false;
+  private shape: 'lasso' | 'circle' = 'circle';
+  private pts: [number, number][] = [];
+  private drawing = false;
+  private found: Found[] = [];
+  private removals: string[] = [];
+  private lastAdded: string[] = [];
+  private el = h('section', { class: 'editbox', hidden: true, 'aria-label': 'Edit mode' });
+  private cv = h('canvas', { class: 'editcv' }) as HTMLCanvasElement;
+  private note = h('div', { class: 'editnote' });
+  private list = h('ol', { class: 'editlist' });
+
+  constructor(private en: Engine, private canvas: HTMLCanvasElement, private toast: (s: string) => void) {
+    document.body.append(this.cv, this.el);
+    this.cv.hidden = true;
+    this.el.append(
+      h('header', {}, svg(PEN), h('strong', {}, 'Edit mode'), h('span', { class: 'dev' }, 'localhost only')),
+      h('div', { class: 'editrow' },
+        h('button', { class: 'tb', onclick: () => this.setShape('circle') }, 'Circle'),
+        h('button', { class: 'tb', onclick: () => this.setShape('lasso') }, 'Lasso'),
+        h('button', { class: 'tb', onclick: () => this.clear() }, 'Clear')),
+      this.note, this.list,
+      h('div', { class: 'editrow' },
+        h('button', { class: 'tb primary', onclick: () => this.confirm() }, 'Hide and save'),
+        h('button', { class: 'tb', onclick: () => this.undo() }, 'Undo last'),
+        h('button', { class: 'tb', onclick: () => this.download() }, 'Download')));
+    addEventListener('resize', () => this.size());
+    this.canvas.addEventListener('pointerdown', (e) => this.down(e), true);
+    addEventListener('pointermove', (e) => this.move(e));
+    addEventListener('pointerup', () => this.up());
+    addEventListener('keydown', (e) => {
+      if (e.key === 'E' && e.shiftKey && !/input|textarea/i.test((e.target as HTMLElement)?.tagName ?? '')) { this.toggle(); e.preventDefault(); }
+      else if (this.on && e.key === 'Escape') this.clear();
+    });
+    void this.load();
+  }
+
+  /** Whatever is already committed, so the panel can show the running total. */
+  private async load() {
+    try {
+      const r = await fetch('/removals.json', { cache: 'no-cache' });
+      if (!r.ok) return;
+      const j = await r.json();
+      this.removals = (Array.isArray(j) ? j : j.buildings ?? []).map(String);
+    } catch { /* the file may not be served; the panel just starts at zero */ }
+  }
+
+  toggle() {
+    this.on = !this.on;
+    this.el.hidden = !this.on;
+    this.cv.hidden = !this.on;
+    document.body.classList.toggle('editing', this.on);
+    if (this.on) { this.size(); this.render(); } else { this.clear(); }
+    this.toast(this.on ? 'Edit mode on. Drag to draw; shift+E to leave.' : 'Edit mode off.');
+  }
+
+  private setShape(s: 'lasso' | 'circle') { this.shape = s; this.clear(); }
+
+  private size() {
+    const d = devicePixelRatio || 1;
+    this.cv.width = Math.round(innerWidth * d); this.cv.height = Math.round(innerHeight * d);
+    this.cv.style.width = innerWidth + 'px'; this.cv.style.height = innerHeight + 'px';
+  }
+
+  private down(e: PointerEvent) {
+    if (!this.on || e.button !== 0) return;
+    e.stopPropagation(); e.preventDefault();      // the camera must not also take this drag
+    this.drawing = true; this.pts = [[e.clientX, e.clientY]];
+  }
+
+  private move(e: PointerEvent) {
+    if (!this.drawing) return;
+    const last = this.pts[this.pts.length - 1];
+    if (this.shape === 'circle') this.pts[1] = [e.clientX, e.clientY];
+    else if (!last || Math.hypot(e.clientX - last[0], e.clientY - last[1]) > 4) this.pts.push([e.clientX, e.clientY]);
+    this.render();
+  }
+
+  private up() {
+    if (!this.drawing) return;
+    this.drawing = false;
+    this.found = this.hits();
+    this.render();
+    this.preview();
+  }
+
+  /** The drawn shape, in screen pixels, as a closed polygon. */
+  private polygon(): [number, number][] {
+    if (this.shape === 'lasso') return this.pts.slice();
+    if (this.pts.length < 2) return [];
+    const [a, b] = this.pts, r = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return Array.from({ length: 48 }, (_, i) => {
+      const t = (i / 48) * Math.PI * 2;
+      return [a[0] + Math.cos(t) * r, a[1] + Math.sin(t) * r] as [number, number];
+    });
+  }
+
+  /** Buildings under the drawn shape.
+   *
+   *  The shape is drawn on screen and the city lives in world metres, so the polygon is cast
+   *  down onto the ground plane a point at a time and the world-space ring that comes back is
+   *  what City.within is asked about. Projecting the buildings up to the screen instead would
+   *  have been the other way round and is worse: a tower leans across the shape in perspective
+   *  and would be caught by a lasso drawn round the plaza beside it.
+   */
+  private hits(): Found[] {
+    const ring: [number, number][] = [];
+    for (const [sx, sy] of this.polygon()) {
+      const p = this.en.city.ground(this.en.rig.ray(sx, sy));
+      if (p) ring.push([p.x, p.z]);
+    }
+    if (ring.length < 3) return [];
+    return this.en.city.within(ring);
+  }
+
+  private preview() {
+    const n = this.en.city.setHidden(this.found);
+    if (n < this.found.length) this.toast(`${this.found.length} selected; the preview shows the first ${n}.`);
+  }
+
+  private clear() {
+    this.pts = []; this.found = []; this.drawing = false;
+    this.en.city.setHidden([]);
+    this.render();
+  }
+
+  private render() {
+    const g = this.cv.getContext('2d')!, d = devicePixelRatio || 1;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    const poly = this.polygon();
+    if (poly.length > 2) {
+      g.beginPath(); g.moveTo(poly[0][0], poly[0][1]);
+      for (const [x, y] of poly.slice(1)) g.lineTo(x, y);
+      g.closePath();
+      g.fillStyle = 'rgba(220,70,60,.12)'; g.fill();
+      g.strokeStyle = 'rgba(240,120,100,.95)'; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
+    }
+    this.note.textContent = this.found.length
+      ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected · ${this.removals.length} already in removals.json`
+      : `Drag to draw a ${this.shape}. ${this.removals.length} already in removals.json.`;
+    this.list.replaceChildren(...this.found.slice(0, 14).map((f) =>
+      h('li', { class: f.key ? '' : 'nokey' }, h('b', {}, f.name || '(unnamed)'),
+        h('span', {}, f.key ? `${f.key} · ${Math.round(f.top - f.base)} m` : 'no key — a hand-made model, or a tile baked before keys'))));
+    if (this.found.length > 14) this.list.append(h('li', {}, h('span', {}, `and ${this.found.length - 14} more`)));
+  }
+
+  private async confirm() {
+    const keys = [...new Set(this.found.map((f) => f.key).filter(Boolean))];
+    if (!keys.length) { this.toast('Nothing selected that has a key.'); return; }
+    const added = keys.filter((k) => !this.removals.includes(k));
+    this.removals = [...this.removals, ...added];
+    this.lastAdded = added;
+    const ok = await this.save();
+    this.toast(ok
+      ? `${added.length} added to removals.json (${this.removals.length} total). Bake to apply.`
+      : `${added.length} added in this session. No dev writer running — use Download, or start tools/dev/removals.mjs.`);
+    this.render();
+  }
+
+  private async undo() {
+    if (!this.lastAdded.length) { this.toast('Nothing to undo in this session.'); return; }
+    this.removals = this.removals.filter((k) => !this.lastAdded.includes(k));
+    const n = this.lastAdded.length; this.lastAdded = [];
+    await this.save();
+    this.toast(`${n} taken back out. To undo an older one, edit removals.json by hand.`);
+    this.render();
+  }
+
+  /** Hand the file to the dev writer, if one is listening. Returns false when none is. */
+  private async save(): Promise<boolean> {
+    try {
+      const r = await fetch('http://127.0.0.1:8799/removals', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(this.file()),
+      });
+      return r.ok;
+    } catch { return false; }
+  }
+
+  private file() {
+    return {
+      note: 'Buildings the bake leaves out. Keys are the first 12 hex digits of an Overture '
+        + 'building id. Written by the dev edit mode; see web/src/ui/edit.ts. '
+        + 'To restore a building, take its key out and bake again.',
+      buildings: this.removals,
+    };
+  }
+
+  private download() {
+    const b = new Blob([JSON.stringify(this.file(), null, 1)], { type: 'application/json' });
+    const a = h('a', { href: URL.createObjectURL(b), download: 'removals.json' }) as HTMLAnchorElement;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    this.toast('Downloaded. Move it to the repository root and bake.');
+  }
+}

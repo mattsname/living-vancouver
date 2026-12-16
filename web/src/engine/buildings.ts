@@ -6,12 +6,22 @@ attribute vec4 pos4; attribute vec4 attr; attribute vec4 tint4; varying vec3 vW;
 void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=pos4.xyz*2047.9375; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); vC=tint4; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
+/** How many buildings the dev edit mode can preview as hidden at once. */
+export const HIDE_N = 48;
 const FRAG = COMMON_FRAG + /* glsl */ `
 varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; varying vec4 vC; uniform float uMode,uMaskLo;
+${'' /* Dev edit mode only: up to HIDE_N boxes whose contents are not drawn, so a selection can
+       be previewed as a removal before anybody commits it. uHideN is 0 in every build that is
+       not somebody editing, and the loop costs nothing then. The real removal happens at bake
+       time from removals.json; this is the look of it. */}
+uniform float uHideN; uniform vec4 uHideXZ[${HIDE_N}]; uniform vec2 uHideY[${HIDE_N}];
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
   REFLCLIP
   if(uMode>1.5&&farMasked(vL,uMaskLo)) discard;
+  for(int i=0;i<${HIDE_N};i++){ if(float(i)>=uHideN) break;
+    vec4 b=uHideXZ[i]; vec2 y=uHideY[i];
+    if(vW.x>=b.x&&vW.x<=b.z&&vW.z>=b.y&&vW.z<=b.w&&vW.y>=y.x-1.&&vW.y<=y.y+1.) discard; }
   vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(cameraPosition-vW); if(dot(N,V)<0.) N=-N;
   int st=int(vA.x+.5); float r=floor(vA.y+.5)/255., H=floor(vA.z+.5); int tint=int(vA.w+.5); float r2=fract(r*7.31+.13), r3=fract(r*17.7+.41); float px=max(length(dFdx(vP)),length(dFdy(vP)));
   vec3 wall,roof; float fh=3.3, ww=2.6, wf=.46, wfh=.5; float glass=0.;
@@ -85,10 +95,12 @@ void main(){
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 export function buildingMaterial(far: boolean) {
-  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+  const m = new THREE.ShaderMaterial({ uniforms: { ...U, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 }, uHideN: { value: 0 }, uHideXZ: { value: Array.from({ length: HIDE_N }, () => new THREE.Vector4()) }, uHideY: { value: Array.from({ length: HIDE_N }, () => new THREE.Vector2()) } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
   // tiles baked before tools/massing carry no `c` section and so never bind tint4; without a
   // default the attribute reads as (0,0,0,1) and every one of them would come out grey
-  m.defaultAttributeValues = { ...(m.defaultAttributeValues || {}), tint4: [0, 0, 0, 0] };
+  // three types defaultAttributeValues as its own three built-ins; the renderer reads whatever
+  // is on the object, so a custom attribute is fine and only the type is too narrow
+  (m.defaultAttributeValues as any) = { ...(m.defaultAttributeValues ?? {}), tint4: [0, 0, 0, 0] };
   return m;
 }
 

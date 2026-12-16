@@ -1,0 +1,77 @@
+/** Writes removals.json for the dev edit mode. Localhost only, and never part of the city.
+ *
+ *  The edit mode in the browser decides which buildings should not be there. A browser cannot
+ *  write a file in the repository, so this listens on 127.0.0.1 and does it.
+ *
+ *  Deliberately a separate process rather than a route on server/src/main.ts. That server
+ *  answers the public site, it is GET-only by design (`if (req.method !== 'GET' ...) 405` in
+ *  main.ts), and the one thing it must never grow is a way to write to disk. Keeping the
+ *  writer here means the public server's shape does not change at all, and that nothing can be
+ *  written unless somebody has deliberately started this.
+ *
+ *    node tools/dev/removals.mjs            # then open the city on localhost and press shift+E
+ *    REMOVALS_PORT=8799 node tools/dev/removals.mjs
+ *
+ *  Every save keeps the previous file as removals.json.bak, so an accidental confirmation is
+ *  one `mv` away from being undone.
+ */
+import { createServer } from 'node:http';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const FILE = join(ROOT, 'removals.json');
+const PORT = Number(process.env.REMOVALS_PORT ?? 8799);
+const HOST = '127.0.0.1';
+const MAX = 1 << 20;
+// Only the dev server and the local app server. Anything else gets no CORS header and the
+// browser will not let the page read the reply.
+const ALLOW = new Set(['http://localhost:5173', 'http://127.0.0.1:5173',
+  `http://localhost:${process.env.PORT ?? 8791}`, `http://127.0.0.1:${process.env.PORT ?? 8791}`]);
+
+const cors = (res, origin) => {
+  if (!ALLOW.has(origin)) return false;
+  res.setHeader('access-control-allow-origin', origin);
+  res.setHeader('access-control-allow-headers', 'content-type');
+  res.setHeader('access-control-allow-methods', 'POST, OPTIONS');
+  return true;
+};
+
+const server = createServer(async (req, res) => {
+  const origin = req.headers.origin ?? '';
+  if (!cors(res, origin)) { res.writeHead(403).end('origin not allowed'); return; }
+  if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
+  if (req.method !== 'POST' || req.url !== '/removals') { res.writeHead(404).end(); return; }
+  let body = '';
+  for await (const c of req) {
+    body += c;
+    if (body.length > MAX) { res.writeHead(413).end(); req.destroy(); return; }
+  }
+  let doc;
+  try { doc = JSON.parse(body); } catch { res.writeHead(400).end('not json'); return; }
+  const keys = [...new Set((doc.buildings ?? []).map(String))].filter((k) => /^[0-9a-f]{6,32}$/.test(k));
+  if (keys.length !== (doc.buildings ?? []).length) {
+    res.writeHead(400).end('keys must be hex'); return;
+  }
+  const out = {
+    note: doc.note ?? 'Buildings the bake leaves out, by Overture id prefix.',
+    buildings: keys.sort(),
+  };
+  try {
+    if (existsSync(FILE)) await copyFile(FILE, FILE + '.bak');
+    await writeFile(FILE, JSON.stringify(out, null, 1) + '\n');
+  } catch (e) {
+    res.writeHead(500).end(String(e)); return;
+  }
+  console.log(`${new Date().toISOString()}  wrote ${keys.length} building${keys.length === 1 ? '' : 's'} to removals.json`);
+  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, n: keys.length }));
+});
+
+server.listen(PORT, HOST, async () => {
+  let n = 0;
+  try { n = (JSON.parse(await readFile(FILE, 'utf8')).buildings ?? []).length; } catch { /* no file yet */ }
+  console.log(`removals writer on http://${HOST}:${PORT}  ->  ${FILE} (${n} listed)`);
+  console.log('open the city on localhost and press shift+E');
+});

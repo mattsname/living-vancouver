@@ -11,7 +11,7 @@ export interface CityMeta {
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
 }
 type Decoded = { head: any; s: Sections; bytes: number };
-interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; names?: string[]; bytes: number; wantT: number; fails: number }
+interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; names?: string[]; keys?: string[]; bytes: number; wantT: number; fails: number }
 
 /** normalized int16 -> metres */
 const SC = 32767 / 16;
@@ -96,7 +96,7 @@ export class City {
       if (s.wp) { const o = new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.waterFar); masked(o, 'gmask'); add(o, 4); }
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
     } else if (t.kind === 'b' || t.kind === 'm') {
-      const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200, s.c), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; }
+      const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200, s.c), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; t.keys = head.keys; }
     } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); }
     else if (t.kind === 't') {
       if (s.t) {
@@ -174,7 +174,7 @@ export class City {
     for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; }
   }
   /** March a ray through building boxes of loaded tiles. Returns the first building hit; its id is the tile and the record's place in it. */
-  pick(ray: THREE.Ray): { id: string; name: string; x: number; z: number; base: number; top: number; box: [number, number, number, number]; point: THREE.Vector3 } | null {
+  pick(ray: THREE.Ray): { id: string; key: string; name: string; x: number; z: number; base: number; top: number; box: [number, number, number, number]; point: THREE.Vector3 } | null {
     let best: any = null, bt = Infinity; const o = ray.origin, d = ray.direction;
     for (const t of this.tiles.values()) {
       if (!t.info || t.state !== 2 || this.frame - t.used > 5) continue;
@@ -182,10 +182,60 @@ export class City {
       const I = t.info; for (let k = 0; k < I.length; k += 7) {
         const x0 = t.cx + I[k] / 4, z1 = t.cz - I[k + 1] / 4, x1 = t.cx + I[k + 2] / 4, z0 = t.cz - I[k + 3] / 4, y0 = I[k + 4] / 4, y1 = I[k + 5] / 4; let lo = 0, hi = bt;
         let a = (x0 - o.x) / d.x, b = (x1 - o.x) / d.x; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (z0 - o.z) / d.z; b = (z1 - o.z) / d.z; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (y0 - o.y) / d.y; b = (y1 - o.y) / d.y; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b));
-        if (lo <= hi && lo < bt) { bt = lo; best = { id: `${t.key}:${k / 7}`, name: t.names?.[I[k + 6]] ?? '', x: (x0 + x1) / 2, z: (z0 + z1) / 2, base: y0, top: y1, box: [x0, z0, x1, z1], point: o.clone().addScaledVector(d, lo) }; }
+        if (lo <= hi && lo < bt) { bt = lo; best = { id: `${t.key}:${k / 7}`, key: t.keys?.[k / 7] ?? '', name: t.names?.[I[k + 6]] ?? '', x: (x0 + x1) / 2, z: (z0 + z1) / 2, base: y0, top: y1, box: [x0, z0, x1, z1], point: o.clone().addScaledVector(d, lo) }; }
       }
     }
     return best;
+  }
+  /** Every loaded building whose footprint centre falls inside a closed world-space polygon.
+   *
+   *  Dev edit mode only. Centre rather than overlap: a lasso is drawn by eye around the things
+   *  somebody means, and asking whether a 60 m footprint merely touches the line would take in
+   *  the neighbours they were steering around. A building with no key -- a hand-made model, or
+   *  a tile baked before keys existed -- is returned with key '' so the caller can say so
+   *  rather than silently dropping it.
+   */
+  within(poly: [number, number][]): { key: string; name: string; x: number; z: number; box: [number, number, number, number]; base: number; top: number }[] {
+    if (poly.length < 3) return [];
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [x, z] of poly) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+    const inside = (px: number, pz: number) => {
+      let hit = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [ax, az] = poly[i], [bx, bz] = poly[j];
+        if ((az > pz) !== (bz > pz) && px < ((bx - ax) * (pz - az)) / (bz - az) + ax) hit = !hit;
+      }
+      return hit;
+    };
+    const out: any[] = [], seen = new Set<string>();
+    for (const t of this.tiles.values()) {
+      if (t.kind !== 'b' || !t.info || t.state !== 2) continue;
+      if (t.cx + 600 < x0 || t.cx - 600 > x1 || t.cz + 600 < z0 || t.cz - 600 > z1) continue;
+      const I = t.info;
+      for (let k = 0; k < I.length; k += 7) {
+        const a = t.cx + I[k] / 4, d = t.cz - I[k + 1] / 4, b = t.cx + I[k + 2] / 4, c = t.cz - I[k + 3] / 4;
+        const mx = (a + b) / 2, mz = (c + d) / 2;
+        if (mx < x0 || mx > x1 || mz < z0 || mz > z1 || !inside(mx, mz)) continue;
+        const key = t.keys?.[k / 7] ?? '';
+        // one Overture footprint can be several info rows (a multipolygon is extruded part by
+        // part), and they all carry the same key; the union of their boxes is the building
+        const had = key && seen.has(key);
+        if (had) { const e = out.find((o) => o.key === key); e.box = [Math.min(e.box[0], a), Math.min(e.box[1], Math.min(c, d)), Math.max(e.box[2], b), Math.max(e.box[3], Math.max(c, d))]; e.top = Math.max(e.top, I[k + 5] / 4); continue; }
+        if (key) seen.add(key);
+        out.push({ key, name: t.names?.[I[k + 6]] ?? '', x: mx, z: mz, box: [a, Math.min(c, d), b, Math.max(c, d)], base: I[k + 4] / 4, top: I[k + 5] / 4 });
+      }
+    }
+    return out;
+  }
+  /** Preview a set of buildings as removed. Dev edit mode only; see web/src/ui/edit.ts. */
+  setHidden(boxes: { box: [number, number, number, number]; base: number; top: number }[]) {
+    for (const m of [this.mats.bld, this.mats.bldFar]) {
+      const u = m.uniforms as any;
+      const n = Math.min(boxes.length, u.uHideXZ.value.length);
+      for (let i = 0; i < n; i++) { const b = boxes[i]; u.uHideXZ.value[i].set(b.box[0], b.box[1], b.box[2], b.box[3]); u.uHideY.value[i].set(b.base, b.top); }
+      u.uHideN.value = n; m.uniformsNeedUpdate = true;
+    }
+    return Math.min(boxes.length, (this.mats.bld.uniforms as any).uHideXZ.value.length);
   }
   /** Where a ray meets the ground (or water). */
   ground(ray: THREE.Ray, out = new THREE.Vector3()): THREE.Vector3 | null {

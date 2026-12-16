@@ -760,7 +760,7 @@ HTREE = STRtree([g for _, g in HOODS])
 # warehouse districts, wood frame almost everywhere else.
 GLASS = {'Downtown', 'West End', 'Fairview'}
 BRICK = {'Strathcona', 'Mount Pleasant', 'Grandview-Woodland'}
-rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb from '{GEO}/overture/building.parquet'").fetchall()
+rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb, id from '{GEO}/overture/building.parquet'").fetchall()
 bg = shapely.from_wkb([bytes(r[8]) for r in rows]); bg = shapely.transform(bg, lambda c: np.column_stack(fwd(c[:, 0], c[:, 1])))
 cent = shapely.get_coordinates(shapely.centroid(bg)); bt = np.floor(cent / TILE).astype(int); BYT = collections.defaultdict(list)
 for k, (a, b) in enumerate(bt): BYT[(int(a), int(b))].append(k)
@@ -798,6 +798,24 @@ def landmark(nm):
 # "Sun Tower" than as itself.
 def pretty(f): return re.sub(r'\.obj$', '', f).replace('-', ' ').replace('_', ' ').title()
 def rnd01(x, n): return (math.sin(x * 12.9898 + n * 78.233) * 43758.5453) % 1.0
+# A building's own key: the first 12 hex digits of its Overture id. Stable across rebuilds,
+# which the tile-local index is not -- a tile's buildings are in whatever order the Overture
+# table came back in, so "the fourth record in tile 0_0" means a different building after the
+# next Overture release. 48 bits over 250,000 footprints is a one in four thousand chance of
+# any collision at all, against 36 bytes a building for the whole id in every tile header.
+def bkey(oid): return re.sub(r'[^0-9a-f]', '', (oid or '').lower())[:12]
+# Footprints to leave out: things standing in the water, canopies traced as buildings, polygons
+# simply drawn wrong. Judged by eye in the dev edit mode (web/src/ui/edit.ts) and committed, so
+# a rebuild does not undo the judgement. Listing nothing is the normal state.
+REMOVED = set()
+_RM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'removals.json')
+if os.path.exists(_RM):
+    try:
+        _r = json.load(open(_RM))
+        REMOVED = {str(k).lower() for k in (_r.get('buildings', []) if isinstance(_r, dict) else _r)}
+    except Exception as _e:
+        log(f'removals.json unreadable, removing nothing: {_e}')
+if REMOVED: log('removals', len(REMOVED), 'buildings from removals.json')
 class BMesh:
     def __init__(s): s.p = []; s.a = []; s.i = []; s.n = 0; s.info = []
     def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0):
@@ -834,7 +852,7 @@ def gable(c, z0, eave, ridge, hip, below=4.0):
     I += [4, 5, 8, 4, 8, 9, 6, 7, 9, 6, 9, 8, 5, 6, 8, 7, 4, 9]
     return V, np.array(I)
 def building_tile(tx, ty):
-    x0, n0 = tx * TILE, ty * TILE; ox, on = x0 + 500, n0 + 500; B, M = BMesh(), BMesh(); names = {}; info = []; tall = []
+    x0, n0 = tx * TILE, ty * TILE; ox, on = x0 + 500, n0 + 500; B, M = BMesh(), BMesh(); names = {}; info = []; keys = []; tall = []
     mask = np.zeros((520, 520), bool); T = Affine(2, 0, x0 - 20, 0, -2, n0 + TILE + 20)
     def emit_mid(foot, z0, top, sty, r, tint=0):
         o = obb(foot)
@@ -846,10 +864,12 @@ def building_tile(tx, ty):
             if not s.is_valid or s.geom_type != 'Polygon': s = Polygon(c)
             v, i = extrude(Polygon(s.exterior), z0, top, 3)
         M.add(v, z0, sty, r, i, top, ox, on, tint); tall.append((v, z0, sty, r, i, top, foot.area, tint))
-    def rec(x_0, n_0, x_1, n_1, z0, top, name):
+    def rec(x_0, n_0, x_1, n_1, z0, top, name, key=''):
         k = 0
         if name: k = names.setdefault(name, len(names) + 1)
         info.append([round((x_0 - ox) * 4), round((n_0 - on) * 4), round((x_1 - ox) * 4), round((n_1 - on) * 4), round(z0 * 4), round(top * 4), k])
+        # one key per info row, in the same order, so the client can name what it picked
+        keys.append(key)
     # Boston had an official 3D model to lay down first. Vancouver publishes no equivalent, so
     # every building here is an Overture footprint raised to a LiDAR-measured height, which is
     # the path Boston already used for everything outside the city line.
@@ -860,8 +880,10 @@ def building_tile(tx, ty):
         rr, cc = slice(max(r0, 0), min(r0 + 520, HAG.shape[0])), slice(max(c0, 0), min(c0 + 520, HAG.shape[1])); H[rr.start - r0:rr.stop - r0, cc.start - c0:cc.stop - c0] = HAG[rr, cc]
         order = np.argsort(lab, axis=None, kind='stable'); sl = lab.ravel()[order]; sh = H.ravel()[order]
         for i, k in enumerate(ks):
-            hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = gs[i]; a, b = np.searchsorted(sl, [i + 1, i + 2]); cell = sh[a:b]; x, n = cent[k]
+            hgt, fl, minh, rs, sub, cls, parts, name, _, oid = rows[k]; g = gs[i]; a, b = np.searchsorted(sl, [i + 1, i + 2]); cell = sh[a:b]; x, n = cent[k]
             if BAREA[k] < 12: continue
+            bk = bkey(oid)
+            if bk and bk in REMOVED: continue
             # a hand-made model of this building stands in for its footprint, so do not also
             # extrude the footprint: a box would sit inside the model
             if name and name in MODEL_REPLACES: continue
@@ -878,7 +900,7 @@ def building_tile(tx, ty):
                 c = shapely.get_coordinates(p); z0 = float(height(c[:, 0], c[:, 1]).min()); area = p.area; o = obb(p)
                 sty, tint = (STY[lm[0]], lm[1]) if lm else (STY[style(hood_at(x, n), h, area, cls or '', sub or '', r)], 0)
                 if o is None: continue
-                rec(*p.bounds, z0, z0 + h, name or '')
+                rec(*p.bounds, z0, z0 + h, name or '', bk)
                 if sty == 0 and area < 420 and o[3] and area / o[3] > 0.6 and 4 < h < 14 and o[2] > 4:
                     # LiDAR gives ridge height; pitch is representative
                     rise = min(o[2] * .42, h * .42, 4.2) * (0.55 + r * .45); rise = min(rise, max(1.0, h - 2.6)); hip = 0.0 if r < .7 else min(.3, o[2] / o[1] * .4)
@@ -1026,7 +1048,7 @@ def building_tile(tx, ty):
         lm = landmark(nm); sty, tint = md['mat'], (lm[1] if lm else 0)
         r = rnd01(ax, an)
         B.add(V, base, sty, r, md['idx'].reshape(-1), top, ox, on, tint)
-        rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, nm)
+        rec(*shapely.MultiPoint(V[:, :2]).bounds, base, top, nm, 'model:' + md['name'])
         # the mid LOD gets the model's footprint as a prism, not the model: at that distance it
         # is a few pixels wide and the point of the m/ mesh is to be cheap
         hull = shapely.MultiPoint(V[:, :2]).convex_hull
@@ -1035,7 +1057,7 @@ def building_tile(tx, ty):
     if B.n:
         nl = [''] * (len(names) + 1)
         for k, v in names.items(): nl[v] = k
-        write(f'{OUT}/b/{tx}_{ty}.bin', {'names': nl}, {**B.secs(), 'info': np.clip(np.array(info), -32767, 32767).astype('i2')}); write(f'{OUT}/m/{tx}_{ty}.bin', {}, M.secs()) if M.n else None
+        write(f'{OUT}/b/{tx}_{ty}.bin', {'names': nl, 'keys': keys}, {**B.secs(), 'info': np.clip(np.array(info), -32767, 32767).astype('i2')}); write(f'{OUT}/m/{tx}_{ty}.bin', {}, M.secs()) if M.n else None
         out = (tx, ty, B.n, M.n)
     # ---- trees from LiDAR canopy maxima
     r0 = int((N_END - (n0 + TILE)) / 2); c0 = int((x0 - GX0) / 2); pts = np.zeros((0, 3)); H0 = None

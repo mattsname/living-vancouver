@@ -33,3 +33,11 @@ input[type=search]{width:100%;padding:8px 0;border-bottom:1px solid var(--line);
 .rm-mono .panel{--ink:#8dffad;--dim:#8dffadb3;--faint:#8dffad75;--line:#8dffad2e;--acc:#c9ffd6;--serif:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;color:var(--ink);background:#030b06eb;box-shadow:0 0 0 1px #8dffad26,0 0 26px #1eff6a1f;text-shadow:0 0 7px #3dff7059;transition:background .5s,color .5s}.rm-mono .panel h2{font-size:17px;font-weight:400}
 .rm-overlay::after{content:'';position:fixed;inset:0;z-index:9;pointer-events:none;background:repeating-linear-gradient(to bottom,#0000 0 2px,#0000003d 2px 3px),radial-gradient(125% 95% at 50% 50%,#0000 58%,#00140766);animation:show .7s ease-out both}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* dev edit mode: only ever on the page when the city is served from localhost (ui/edit.ts) */
+.editcv{position:fixed;inset:0;z-index:7;pointer-events:none}
+body.editing #city{cursor:crosshair}
+.editbox{position:absolute;left:24px;top:60px;z-index:8;width:308px;max-width:calc(100vw - 48px);background:var(--bg);border-radius:13px;padding:14px 16px;font-size:12.500px;box-shadow:0 0 0 1px #d9675a44}
+.editbox header{display:flex;align-items:center;gap:8px;margin-bottom:10px}.editbox header svg{width:16px;height:16px;color:#e58f80}.editbox .dev{margin-left:auto;font-size:10.500px;letter-spacing:.05em;text-transform:uppercase;color:var(--faint)}
+.editrow{display:flex;gap:7px;margin:9px 0}.editbox .tb{padding:5px 11px;border-radius:7px;background:#f2eee512;color:#f2eee5d0;font-size:12px}.editbox .tb:hover{background:#f2eee522}.editbox .tb.primary{background:#d9675a;color:#140f0e;font-weight:600}
+.editnote{color:var(--dim);padding:3px 0 5px}
+.editlist{max-height:min(34vh,260px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#fff3 transparent}.editlist li{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:baseline;padding:2.500px 0;border-top:1px solid var(--line)}.editlist b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.editlist span{color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}.editlist .nokey b{color:#e0b878}
