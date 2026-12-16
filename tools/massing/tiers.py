@@ -39,7 +39,19 @@ GAP = 6.0            # m of empty height between groups before they are separate
 MIN_STEP = 5.0       # m a tier has to stand clear of the one below it to be worth a tier
 MIN_AREA = 20.0      # m2 of ground, as asked: anything smaller is a vent, a lift head or noise
 MIN_CELLS = 5        # at 2 m a 20 m2 tier is 5 cells; fewer than that is not a plane
-SIMPLIFY = 1.2       # m of Douglas-Peucker on a traced outline
+# Douglas-Peucker on a traced outline. 2.5 m, the same tolerance bake.py uses for its mid LOD,
+# and it has to be this large: the outline comes off a 2 m grid as a staircase, and a staircase
+# of 2 m treads departs from its own diagonal by up to 1.41 m, so anything under that keeps
+# every step. Measured on Park Place's tower tier, which traces as 91 vertices:
+#
+#   tolerance   vertices   area error
+#        1.2m         65        0.0%     the staircase, intact. Walls read as corrugated iron.
+#        2.0m         12        1.1%
+#        2.5m          8        0.5%     the tower, as the eight-sided thing it is
+#        3.0m          7        2.9%     a corner goes
+#
+# A morphological close before simplifying was tried and buys nothing the tolerance does not.
+SIMPLIFY = 2.5
 COLLAR_IN = 3.0      # m: the ring the overhang is measured in starts here, clear of the wall
 COLLAR_OUT = 9.0     # m: and ends here, which is further than a floor plate cantilevers
 OVERHANG = 40.0      # m2 in that ring before it is worth reporting, or OVERHANG_FRAC of the

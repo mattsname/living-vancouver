@@ -11,7 +11,7 @@ deployed, nothing written into `~/living-vancouver` or `.geo`. Twelve commits on
 | | |
 |---|---|
 | **Port commits brought across** | 12 of 13. Skipped `6670ee4` (port UX) and the `deploy/city.env` hunk of `0344e72`. |
-| **Massing trial** | Built. Burrard–Hornby, W Georgia–Dunsmuir, plus the whole of tile `0_0` for numbers. |
+| **Massing trial** | Built. Burrard–Hornby, W Georgia–Dunsmuir, plus the whole of tile `0_0` for numbers. 1.46× the triangles, 1.35× the bytes. |
 | **Biggest finding** | The city draws most of downtown's towers as their own podiums. Overture gives Granville Square 15 m, Jameson House 10 m, the Fairmont Hotel Vancouver 15 m, Park Place 25 m — and Overture wins over the LiDAR in `bake.py`. 17 buildings on tile `0_0` are at least 40 m taller than the city draws them; 13 of those have Overture *building parts* the bake has never read. |
 | **Shoreline** | 211 footprints over water listed, 126 kept, 85 unexplained. **Nothing removed.** `removals.json` ships empty. |
 | **Gulf Islands** | Plan written. HRDEM block `1_3` covers the islands; the bake currently reads only `2_3`, which stops at −123.54. |
@@ -144,6 +144,14 @@ The area is derived from the four named street centrelines in the OSM extract an
 quadrilateral through their intersections (`tools/massing/area.py`), not from a typed
 rectangle: the downtown grid is about 31° off north and a north-aligned box either clips the
 corner buildings or swallows the next block. Changing the four names moves the trial.
+
+![The trial block: a 25 m box where a 140 m tower stands, and the same block read as tiers](docs/massing/block.png)
+
+![The downtown tile, 278 buildings](docs/massing/downtown.png)
+
+Both drawn by `tools/massing/draw.py` from the two meshes `build.py` writes, from one
+viewpoint, with no renderer and no baked city — see
+[Screenshots](#screenshots) for the same thing inside the city.
 
 ### The registry
 
@@ -322,16 +330,20 @@ Tile `0_0` and its three neighbours, 278 buildings, measured both ways from the 
 
 | | Tiers | As baked today | Ratio |
 |---|---|---|---|
-| Triangles | 25,952 | 7,449 | **3.5×** |
-| `.bin.gz` bytes | 44,419 | 24,412 | **1.8×** |
-| glTF `.glb.gz` | 170,962 | — | — |
+| Triangles | 10,878 | 7,449 | **1.46×** |
+| `.bin.gz` bytes | 32,983 | 24,411 | **1.35×** |
+| glTF `.glb.gz` | 96,883 | — | — |
 
-Tile `0_0` alone: 23,314 triangles against 6,739, 39,320 bytes against 21,500.
+This is the **worst case**. Downtown is where multi-tier buildings are: 62 of 278 here (22%),
+against a house stock where one prism is the right answer and the cost is identical.
 
-This is the **worst case**. Downtown is where multi-tier buildings are: 64 of 278 here (23%),
-against a house stock where one prism is the right answer and the cost is identical. The
-`.bin.gz` ratio is well below the triangle ratio because the codec delta-encodes and the extra
-vertices are mostly near their neighbours.
+**It was 3.5× until the drawing was looked at.** The first version simplified a traced tier
+outline by 1.2 m, and the outline comes off a 2 m grid as a staircase whose steps depart from
+their own diagonal by up to 1.41 m — so every step survived and the towers came out corrugated.
+Raising the tolerance to 2.5 m, which is what `bake.py` already uses for its mid LOD, takes Park
+Place's tower tier from 91 traced vertices to 8 for a 0.5% area error, and takes the whole tile
+from 25,952 triangles to 10,878. The measurements are in the comment above `SIMPLIFY` in
+`tiers.py`.
 
 ### Photo candidates
 

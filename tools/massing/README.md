@@ -28,6 +28,12 @@ parent footprint plus separate `building_part` records carrying the tower, and
 
 Reading the surface fixes all seventeen, including the four with no parts and no height at all.
 
+![before and after](../../docs/massing/block.png)
+
+```sh
+PYTHONPATH=tools/massing .geo/venv/bin/python tools/massing/draw.py .work/out docs/massing/block.png
+```
+
 ## The modules
 
 | | |
@@ -43,6 +49,7 @@ Reading the surface fixes all seventeen, including the four with no parts and no
 | `city_data.py` | `property-addresses` and `issued-building-permits` |
 | `glb.py` | a small quantised-glTF writer, with `_BUILDING_ID` on every vertex |
 | `build.py` | the run: registry, meshes, comparison |
+| `draw.py` | an axonometric of both meshes side by side, for when there is no baked city to screenshot |
 | `photos.py` | which buildings have usable Wikimedia Commons photography. Lists only |
 | `shoreline.py` | footprints over water. Lists only |
 
@@ -72,12 +79,12 @@ Out of `--out`:
 
 ## What it costs
 
-Tile `0_0` and neighbours, 278 buildings, 64 of them multi-tier:
+Tile `0_0` and neighbours, 278 buildings, 62 of them multi-tier:
 
 | | Tiers | As baked today |
 |---|---|---|
-| Triangles | 25,952 | 7,449 |
-| `.bin.gz` | 44,419 B | 24,412 B |
+| Triangles | 10,878 | 7,449 |
+| `.bin.gz` | 32,983 B | 24,411 B |
 
 The worst case. Downtown is where multi-tier buildings are; a street of houses is one prism
 either way and costs the same.
@@ -96,6 +103,10 @@ Written up in full where they live, because the wrong version of each looks reas
   party wall, and a 2 m grid gives every building a one-cell halo of its own wall.
 - **A geotagged photograph is not a photograph of this building** (`photos.verdict`). Within
   50 m of a downtown footprint, most of them are of something else.
+- **The outline tolerance has to beat the grid** (`tiers.SIMPLIFY`). A traced outline comes off
+  a 2 m grid as a staircase, and 1.2 m of Douglas-Peucker keeps every step: the towers came out
+  corrugated and the tile cost 3.5x the triangles instead of 1.46x. Looking at `draw.py` is what
+  found it; no number in `compare.json` said anything was wrong.
 
 ## Wiring it into the bake
 
