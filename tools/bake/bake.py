@@ -8,7 +8,7 @@
     b/{x}_{y}.bin  m/  l/         buildings: full, mid, far (4 km)
     t/{x}_{y}.bin                 trees + street lights
 """
-import sys, os, json, struct, pickle, gzip, math, time, collections, traceback, re
+import sys, os, json, struct, pickle, gzip, math, time, collections, traceback, re, shutil
 import numpy as np, shapely, mapbox_earcut as earcut
 from shapely.geometry import box, Polygon, LineString
 from shapely import STRtree
@@ -1262,10 +1262,43 @@ else:
     CTREES = {}
     log('street trees', 'no trees.csv; canopy only')
 
+# ------------------------------------------------------------------ resume
+# A bake of the whole frame is hours of work, and the machine it runs on may not have the memory
+# to reach the end of it in one go. Killed at hour three, this used to have nothing to show: the
+# tiles were on disk but the manifest, the height grid and the far meshes are all written at the
+# very end, and a second run recomputed every tile to get back to where it was.
+#
+# So each finished job also writes down what it returned. A tile file on disk is NOT the test --
+# the directory may still hold the previous city, whose tiles would otherwise read as this run's
+# work and be skipped into the new manifest. Only a sidecar this run wrote counts, and only when
+# the stamp beside them agrees about the frame, the area and the inputs.
+#
+# The sidecars exist because a building tile returns more than a file: it returns the far-LOD
+# items its 4 km parent is assembled from, in memory, at the end. Skipping a building tile means
+# having kept that list, or the far mesh comes out with a hole in it.
+RESUME = f'{OUT}/.resume'
+def _stamp():
+    """What a set of sidecars has to agree with before this run may trust them."""
+    src = []
+    for p in (f'{GEO}/osm/layers.pkl', f'{GEO}/ras/dtm10f.npy', f'{GEO}/ras/hag2.npy',
+              f'{GEO}/ras/chm2.npy', f'{GEO}/ras/veg5.npy', f'{GEO}/ras/was10.npy',
+              f'{GEO}/misc/trees.csv'):
+        try: st = os.stat(p); src.append([os.path.basename(p), st.st_size, int(st.st_mtime)])
+        except OSError: src.append([os.path.basename(p), None, None])
+    return {'area': ONLY, 'frame': [S, W, N, E], 'tiers': TIERS, 'colour': COLOUR,
+            'removals': sorted(REMOVED), 'src': src}
+def _side(job): return f'{RESUME}/{job[0]}_{job[1]}_{job[2]}.pkl.gz'
 def run(job):
     k, tx, ty = job
-    try: return k, {'g': ground_tile, 'f': far_tile, 'b': building_tile}[k](tx, ty)
+    try: r = {'g': ground_tile, 'f': far_tile, 'b': building_tile}[k](tx, ty)
     except Exception: print('ERR', job, traceback.format_exc()[-900:], flush=True); return k, None
+    # Written only on success, so a tile that failed is tried again rather than skipped. Via a
+    # .part, so a kill between open and close cannot leave a half-written one to be believed.
+    try:
+        with gzip.open(_side(job) + '.part', 'wb', compresslevel=1) as f: pickle.dump((k, r), f, protocol=5)
+        os.replace(_side(job) + '.part', _side(job))
+    except Exception as e: print('WARN could not write resume sidecar for', job, e, flush=True)
+    return k, r
 if __name__ == '__main__':
     jobs = []
     rng = [(tx, ty) for tx in range(TX0, TX1 + 1) for ty in range(TY0, TY1 + 1)]
@@ -1277,6 +1310,42 @@ if __name__ == '__main__':
     fr = sorted({(math.floor(x / 4), math.floor(y / 4)) for x, y in rng}); jobs += [('f', *t) for t in fr]
     jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (4 if j[0] == 'f' else 1))
     man = {'g': [], 'f': [], 'b': [], 'm': [], 'l': [], 't': []}; far = collections.defaultdict(list); tot = collections.Counter()
+
+    def fold(k, r):
+        """Put one job's result where the final write expects to find it."""
+        if r is None: return
+        if k == 'g': man['g'].append(r[:2]); tot['gbase'] += r[2]; tot['gover'] += r[3]
+        elif k == 'f': man['f'].append(r[:2]); tot['fover'] += r[3]
+        else:
+            tx, ty, bn, mn, tn, ln, keep = r; tot['bv'] += bn; tot['mv'] += mn; tot['trees'] += tn
+            if bn: man['b'].append((tx, ty))
+            if mn: man['m'].append((tx, ty))
+            if tn or ln: man['t'].append((tx, ty))
+            far[(math.floor(tx / 4), math.floor(ty / 4))] += keep
+
+    # Take up whatever an earlier run of this same bake got through, and start the rest fresh if
+    # it was a different bake. BAKE_RESUME=0 forces a clean run without having to delete anything.
+    stamp, keeping = _stamp(), False
+    if os.environ.get('BAKE_RESUME', '1') == '1' and os.path.exists(f'{RESUME}/stamp.json'):
+        try: keeping = json.load(open(f'{RESUME}/stamp.json')) == stamp
+        except Exception: keeping = False
+        if not keeping: log('resume: the sidecars here are from a different bake; starting over')
+    if not keeping: shutil.rmtree(RESUME, ignore_errors=True)
+    os.makedirs(RESUME, exist_ok=True)
+    json.dump(stamp, open(f'{RESUME}/stamp.json', 'w'))
+    done, todo = [], []
+    for j in jobs:
+        if keeping and os.path.exists(_side(j)): done.append(j)
+        else: todo.append(j)
+    for j in done:
+        try:
+            with gzip.open(_side(j), 'rb') as f: k, r = pickle.load(f)
+            fold(k, r)
+        except Exception as e:
+            log(f'resume: {_side(j)} would not read ({e}); baking that tile again')
+            os.remove(_side(j)); todo.append(j)
+    if done: log(f'resume: {len(done)} tiles already done, {len(todo)} to go')
+    jobs = todo
     # 18 was chosen when the frame was the city and each worker's share of it was small. macOS
     # starts workers with spawn, so every one re-imports this module and builds its own copy of
     # the 615,731 buildings, 332,679 roads and their trees: measured at the port's frame, that
@@ -1284,18 +1353,13 @@ if __name__ == '__main__':
     # would want ~19 GB. Six measured 7.8 GB all in and baked phase1 clean; BAKE_JOBS overrides.
     jobs_n = int(os.environ.get('BAKE_JOBS') or min(os.cpu_count() or 4, 6))
     log(f'pool of {jobs_n} ({os.cpu_count()} cores, {multiprocessing.get_start_method()} start)')
-    with Pool(jobs_n) as p:
-        for c, (k, r) in enumerate(p.imap_unordered(run, jobs, chunksize=1)):
-            if c % 400 == 0: log(c, '/', len(jobs), dict(tot))
-            if r is None: continue
-            if k == 'g': man['g'].append(r[:2]); tot['gbase'] += r[2]; tot['gover'] += r[3]
-            elif k == 'f': man['f'].append(r[:2]); tot['fover'] += r[3]
-            else:
-                tx, ty, bn, mn, tn, ln, keep = r; tot['bv'] += bn; tot['mv'] += mn; tot['trees'] += tn
-                if bn: man['b'].append((tx, ty))
-                if mn: man['m'].append((tx, ty))
-                if tn or ln: man['t'].append((tx, ty))
-                far[(math.floor(tx / 4), math.floor(ty / 4))] += keep
+    if jobs:
+        with Pool(jobs_n) as p:
+            for c, (k, r) in enumerate(p.imap_unordered(run, jobs, chunksize=1)):
+                # every 40, not every 400: this is the only progress a detached bake reports, and
+                # at two workers on the whole frame 400 tiles is over an hour of silence
+                if c % 40 == 0: log(c, '/', len(jobs), dict(tot))
+                fold(k, r)
     # A far tile is 4 km and its coordinates are int16 at 1/16 m from its centre, so anything
     # past 2047.9 m is outside what the format can say. A 4 km tile reaches 2000 m, which left
     # 48 m of headroom and was always true -- until models started reaching the far mesh. Lions
@@ -1310,8 +1374,15 @@ if __name__ == '__main__':
                     'an int16 tile can hold'); continue
             B.add(v, z0, sty, r, i, top, ox, on, tint, rgb)
         if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
+    # The pool hands tiles back in whatever order the workers finish, so these lists came out
+    # permuted from one run to the next -- and codec.py hashes meta.json into the city version,
+    # which made the version of two identical cities differ. The client reads each list straight
+    # into a Set, so the order was never load-bearing. mtime=0 on the height grid is the same
+    # argument: without it the gzip header carries the clock. (The tiles themselves get this
+    # from codec.py, which rewrites every one of them.)
+    for v in man.values(): v.sort()
     HG16 = np.round(HG * Q).astype('<i2')
-    open(f'{OUT}/height.bin.gz', 'wb').write(gzip.compress(HG16.tobytes(), 6))
+    open(f'{OUT}/height.bin.gz', 'wb').write(gzip.compress(HG16.tobytes(), 6, mtime=0))
     places = [dict(n=n, k=k, x=round(x), y=round(y)) for x, y, k, n, pop in L['place'] if k in ('city', 'town', 'suburb', 'neighbourhood', 'village', 'hamlet', 'quarter', 'island', 'islet', 'locality', 'square')]
     islands = []
     poi = [dict(n=n, k=f'{k}={v}', x=round(x), y=round(y), a=round(a), w=1 if wd else 0) for x, y, k, v, n, wd, a, oid in L['poi'] if X0 < x < X1 and N0 < y < N1]
@@ -1323,4 +1394,7 @@ if __name__ == '__main__':
             if k not in st or g.length > st[k][2]: st[k] = (round(p.x), round(p.y), g.length)
     json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), species=SPECIES, tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d')), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
     json.dump(dict(places=places, poi=poi, streets=[[k[0], v[0], v[1]] for k, v in st.items()]), open(f'{OUT}/places.json', 'w'), separators=(',', ':'))
+    # The manifest is written, so there is nothing left to resume to. Dropped rather than kept
+    # because $OUT is what pack-city.sh tars whole, and these are only a crash's spare parts.
+    shutil.rmtree(RESUME, ignore_errors=True)
     log('done', dict(tot), {k: len(v) for k, v in man.items()})

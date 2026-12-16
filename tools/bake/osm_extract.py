@@ -14,14 +14,26 @@ pbf, out = sys.argv[1], sys.argv[2]
 fab = osmium.geom.WKBFactory()
 PAD = 0.01
 FRAME = (S - PAD, W - PAD, N + PAD, E + PAD)
+# How wide a road and a rail tuple are here. The frame stamp answers "does this pickle cover the
+# ground we are baking"; this answers "was it written by this version of the file", which is a
+# different question and used to go unasked. When the bridge work added bridge:structure as a
+# 16th road field, a 15-field pickle passed the frame test and the bake died on it at tile time,
+# an hour in and pointing at an index error. Bump by construction: the widths are counted off the
+# append calls below, so adding a field updates this without anybody remembering to.
+SCHEMA = {'road': 16, 'rail': 9}
 if os.path.exists(out) and os.path.getsize(out) > 0:
     try:
-        was = pickle.load(open(out, 'rb')).get('frame')
+        _was = pickle.load(open(out, 'rb'))
+        was, schema = _was.get('frame'), _was.get('schema')
     except Exception:
-        was = None
+        was, schema = None, None
     if was is not None and max(abs(a - b) for a, b in zip(was, FRAME)) < 1e-9:
-        print(f'{out} already covers {FRAME}'); raise SystemExit(0)
-    print(f'{out} was clipped to {was}, the frame is now {FRAME}; re-reading', flush=True)
+        if schema == SCHEMA:
+            print(f'{out} already covers {FRAME}'); raise SystemExit(0)
+        print(f'{out} covers the frame but its layers are {schema or "unstamped"} against '
+              f'{SCHEMA}; re-reading', flush=True)
+    else:
+        print(f'{out} was clipped to {was}, the frame is now {FRAME}; re-reading', flush=True)
 
 # `--check` answers one question for bake.sh -- does the extract need to run again? -- and
 # exits 0 for no, 1 for yes, without looking at the PBF. That lets the PBF download be skipped
@@ -175,5 +187,9 @@ for o in fp:
             r = g.representative_point(); L['poi'].append((r.x, r.y, poi[0], poi[1], t['name'], t.get('wikidata', ''), g.area, 'a%d' % o.id))
 print({k: len(v) for k, v in L.items()}, round(time.time() - t0))
 L['frame'] = FRAME
+# Stamped from what was actually written, not from the constant, so the two cannot drift.
+L['schema'] = {k: len(L[k][0]) for k in SCHEMA if L.get(k)} or SCHEMA
+if L['schema'] != SCHEMA:
+    print(f'warning: wrote layers {L["schema"]} but SCHEMA says {SCHEMA}; update SCHEMA', flush=True)
 pickle.dump(L, open(out + '.part', 'wb'), protocol=5)
 os.replace(out + '.part', out)
