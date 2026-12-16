@@ -66,7 +66,12 @@ export class EditMode {
         h('button', { class: 'tb', onclick: () => this.undo() }, 'Undo last'),
         h('button', { class: 'tb', onclick: () => this.download() }, 'Download')));
     addEventListener('resize', () => this.size());
-    this.canvas.addEventListener('pointerdown', (e) => this.down(e), true);
+    // On `window` and capturing, not on the canvas. The camera rig binds pointerdown to the
+    // canvas too (engine/camera.ts), and at the event's own target listeners run in the order
+    // they were registered whatever their capture flag says -- the rig is constructed first,
+    // so a capturing listener on the canvas still runs second and the drag rotates the city
+    // instead of drawing. Capturing on an ancestor runs before the target either way.
+    addEventListener('pointerdown', (e) => this.down(e as PointerEvent), true);
     addEventListener('pointermove', (e) => this.move(e));
     addEventListener('pointerup', () => this.up());
     addEventListener('keydown', (e) => {
@@ -112,7 +117,7 @@ export class EditMode {
   }
 
   private down(e: PointerEvent) {
-    if (!this.on || e.button !== 0) return;
+    if (!this.on || e.button !== 0 || e.target !== this.canvas) return;
     e.stopPropagation(); e.preventDefault();      // the camera must not also take this drag
     this.drawing = true; this.pts = [[e.clientX, e.clientY]];
   }
@@ -227,11 +232,16 @@ export class EditMode {
     } catch { return false; }
   }
 
+  /** What gets written. The note travels with it so the file explains itself wherever it ends
+   *  up — in a diff, in a review, on somebody else's machine a year from now. */
   private file() {
     return {
-      note: 'Buildings the bake leaves out. Keys are the first 12 hex digits of an Overture '
-        + 'building id. Written by the dev edit mode; see web/src/ui/edit.ts. '
-        + 'To restore a building, take its key out and bake again.',
+      note: 'Buildings the bake leaves out. A key is the first 12 hex digits of an Overture '
+        + 'building id, which is stable across rebuilds and Overture releases. Written by the '
+        + 'dev edit mode (web/src/ui/edit.ts, shift+E on localhost) through '
+        + 'tools/dev/removals.mjs, and read by tools/bake/bake.py. To restore a building, take '
+        + 'its key out of this list and bake again. tools/massing/shoreline.py lists '
+        + 'candidates; it never writes here.',
       buildings: this.removals,
     };
   }

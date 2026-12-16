@@ -478,6 +478,13 @@ Shore. The outlines are still drawn and the sheet says so.
    writer is running. **Esc** clears the selection; shift+E leaves.
 6. `git add removals.json && git commit`, then bake. The bake skips them.
 
+![edit mode over the Coal Harbour moorage](docs/city/edit-mode.jpg)
+
+Five of the moorage sheds inside the circle, listed with their keys and heights, and already
+gone from the render — that is the shader preview, not a removal. Confirming writes those five
+keys to `removals.json`; the writer logged it and `Undo last` took them straight back out,
+which is the round trip I ran before leaving the file empty.
+
 **How to undo**
 
 Take the key out of `removals.json` and bake again. The file is the only state — "hide" in the
