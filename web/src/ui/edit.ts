@@ -5,7 +5,7 @@
  *  traced off the sea beside a wharf is over water and does not -- and no rule will tell them
  *  apart reliably enough to delete on. So the rule produces a list and a person produces the
  *  judgement, and this is where the judgement is made: fly to it, draw round it, look at what
- *  lit up, confirm.
+ *  lit up, confirm. One shape is rarely the whole answer, so shift+drag adds another.
  *
  *  What a confirmation does is add the buildings' keys to removals.json, which the bake reads
  *  and respects on every rebuild (REMOVED in tools/bake/bake.py). The key is the first twelve
@@ -74,6 +74,13 @@ export class EditMode {
     addEventListener('pointerdown', (e) => this.down(e as PointerEvent), true);
     addEventListener('pointermove', (e) => this.move(e));
     addEventListener('pointerup', () => this.up());
+    // And the click that follows the drag. stopPropagation on pointerdown does not prevent it
+    // -- click is a separate event -- so main.ts picked the building under the cursor and
+    // opened its details panel behind the editor on every single shape drawn. The camera's own
+    // `wasDrag` guard does not help either: it never saw the drag to set it.
+    addEventListener('click', (e) => {
+      if (this.on && e.target === this.canvas) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
     addEventListener('keydown', (e) => {
       if (e.key === 'E' && e.shiftKey && !/input|textarea/i.test((e.target as HTMLElement)?.tagName ?? '')) { this.toggle(); e.preventDefault(); }
       else if (this.on && e.key === 'Escape') this.clear();
@@ -105,7 +112,8 @@ export class EditMode {
     this.cv.hidden = !this.on;
     document.body.classList.toggle('editing', this.on);
     if (this.on) { this.size(); this.render(); } else { this.clear(); }
-    this.toast(this.on ? 'Edit mode on. Drag to draw; shift+E to leave.' : 'Edit mode off.');
+    this.toast(this.on ? 'Edit mode on. Drag to draw, shift+drag to add; shift+E to leave.'
+      : 'Edit mode off.');
   }
 
   private setShape(s: 'lasso' | 'circle') { this.shape = s; this.clear(); }
@@ -116,18 +124,29 @@ export class EditMode {
     this.cv.style.width = innerWidth + 'px'; this.cv.style.height = innerHeight + 'px';
   }
 
-  /** A plain left drag draws. Anything else is the camera's.
+  /** Which way the next released shape changes the selection. */
+  private how: 'set' | 'add' = 'set';
+
+  /** A left drag draws; shift adds to the selection.
    *
    *  Drawing and panning are both left drags, so one of them has to give. Taking every left
    *  drag was the first version and it trapped the mode: edit mode on meant the city could no
    *  longer be moved, and the only way to reach the next building was to leave, fly, come
-   *  back. Letting a modifier through costs a key and keeps the camera reachable -- shift,
-   *  alt, cmd or the right button all still rotate, and the wheel still zooms. Panning is the
-   *  one thing that still wants shift+E first, which is why the panel says so.
+   *  back. The camera keeps the right button, the middle button, ctrl and cmd, which is more
+   *  than enough to turn the city; panning is the one thing that still wants shift+E first.
+   *
+   *  shift for add, because that is what every selection tool does and because one shape is
+   *  rarely the answer: the things worth removing come in scattered clusters along a
+   *  shoreline, and gathering them over several drags before confirming is the normal case.
+   *
+   *  alt for subtract was written and then taken back out: it cleared the whole selection
+   *  rather than the part under the shape, and the cause was not found before this was left.
+   *  Clear and redraw does the same job. See DEV_NOTES.md.
    */
   private down(e: PointerEvent) {
     if (!this.on || e.button !== 0 || e.target !== this.canvas) return;
-    if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;   // left to the camera
+    this.how = e.shiftKey ? 'add' : 'set';
     e.stopPropagation(); e.preventDefault();      // the camera must not also take this drag
     this.drawing = true; this.pts = [[e.clientX, e.clientY]];
   }
@@ -140,10 +159,21 @@ export class EditMode {
     this.render();
   }
 
+  /** A building's identity for set arithmetic. Falls back to its position for the ones with no
+   *  key -- a hand-made model, or a tile baked before keys existed -- so they can still be
+   *  added and removed even though they can never be saved. */
+  private static id(f: Found) { return f.key || `${Math.round(f.x)},${Math.round(f.z)}`; }
+
   private up() {
     if (!this.drawing) return;
     this.drawing = false;
-    this.found = this.hits();
+    const hit = this.hits();
+    if (this.how === 'add') {
+      const have = new Set(this.found.map(EditMode.id));
+      this.found = [...this.found, ...hit.filter((f) => !have.has(EditMode.id(f)))];
+    } else {
+      this.found = hit;
+    }
     this.render();
     this.preview();
   }
@@ -201,9 +231,9 @@ export class EditMode {
       g.strokeStyle = 'rgba(240,120,100,.95)'; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
     }
     this.note.textContent = this.found.length
-      ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected · ${this.removals.length} already in removals.json`
-      : `Drag to draw a ${this.shape}. Right-drag or shift+drag still turns the city; `
-        + `shift+E to leave and pan. ${this.removals.length} already in removals.json.`;
+      ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected — shift+drag adds more · ${this.removals.length} already in removals.json`
+      : `Drag to draw a ${this.shape}; shift+drag adds another. Right-drag turns the city, `
+        + `shift+E leaves. ${this.removals.length} already in removals.json.`;
     this.list.replaceChildren(...this.found.slice(0, 14).map((f) =>
       h('li', { class: f.key ? '' : 'nokey' }, h('b', {}, f.name || '(unnamed)'),
         h('span', {}, f.key ? `${f.key} · ${Math.round(f.top - f.base)} m` : 'no key — a hand-made model, or a tile baked before keys'))));
