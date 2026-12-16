@@ -605,8 +605,12 @@ def ground_tile(tx, ty):
         if md['kind'] != 'structure': continue
         ax, an = md['anchor']
         if not (x0 <= ax < x0 + TILE and n0 <= an < n0 + TILE): continue
-        v = md['xyz']; base = model_base(md, ax, an)
-        V = np.column_stack([v[:, 0], v[:, 1], v[:, 2] + base, np.zeros(len(v))])
+        # NOT `base`: that name is the ground mesh, three lines down. Shadowing it with this
+        # float cost three ground tiles -- Lions Gate, the Second Narrows and Burrard -- which
+        # failed with "'float' object has no attribute 'arrays'" and were written as holes.
+        # Latent since structure models were added and only reachable once one is placed.
+        v = md['xyz']; mz = model_base(md, ax, an)
+        V = np.column_stack([v[:, 0], v[:, 1], v[:, 2] + mz, np.zeros(len(v))])
         st.add(V, np.tile([md['mat'], 128, 0, 0], (len(V), 1)), md['idx'].reshape(-1))
     S_ = {**secs('b', base, x0 + 500, n0 + 500), **secs('o', ov_, x0 + 500, n0 + 500), **secs('s', st, x0 + 500, n0 + 500), **secs('w', wa, x0 + 500, n0 + 500)}
     if not S_: return None
@@ -662,6 +666,37 @@ for _m in MODELS:
         for _k in [k for k in SPANS if k[0] == _m['replaces']]:
             del SPANS[_k]
             log(f'  {_m["name"]} replaces the generated {_k[0]}')
+# A bridge deck's height comes from the LiDAR surface along its centreline (see profile()).
+# For a through truss or a through arch that surface is the superstructure, not the road, so
+# the deck gets drawn on top of the steel instead of running through it: sampled down the
+# middle, Burrard reads 45-47 m everywhere between its galleries, because the arch fills the
+# whole cross-section. Its roadway is at 36 and the arch crowns at 46.9, and the bake drew the
+# road over the arch. The deck is visible in the LiDAR, but only outboard of the arch ribs at
+# +-12 to +-16 m, and sampling that wide falls off the deck entirely on the approaches.
+# A model that declares deck_z has already measured the roadway, so let it say. Only the
+# model's own extent is overridden, blended to the LiDAR profile either side.
+MODEL_DECK = {m['replaces']: m for m in MODELS if m.get('deck_z') is not None and m['replaces']}
+for _tag, _idxs, _arr, _ni in (('r', BR, ROADS, 8), ('t', BRR, RAILS, 4)):
+    for _i in _idxs:
+        _md = MODEL_DECK.get((_arr[_i][_ni] or '').strip())
+        if _md is None:
+            continue
+        _s, _p, _z = PROF[(_tag, _i)]
+        (_x0, _n0), (_x1, _n1) = _md['xy_min'], _md['xy_max']
+        _in = (_p[:, 0] >= _x0) & (_p[:, 0] <= _x1) & (_p[:, 1] >= _n0) & (_p[:, 1] <= _n1)
+        if not _in.any():
+            continue
+        _a = int(np.argmax(_in)); _b = len(_in) - 1 - int(np.argmax(_in[::-1]))
+        _was = float(np.median(_z[_a:_b + 1]))
+        # anchor on the last station outside the model either side, so the joins stay smooth
+        _kx = [_s[_a - 1] if _a > 0 else _s[_a] - 1.0, (_s[_a] + _s[_b]) / 2,
+               _s[_b + 1] if _b + 1 < len(_s) else _s[_b] + 1.0]
+        _kv = [float(_z[_a - 1]) if _a > 0 else _md['deck_z'], _md['deck_z'],
+               float(_z[_b + 1]) if _b + 1 < len(_z) else _md['deck_z']]
+        _z[_a:_b + 1] = np.interp(_s[_a:_b + 1], _kx, _kv)
+        PROF[(_tag, _i)][2] = _z
+        log(f'  {_md["name"]}: {_arr[_i][_ni]} deck set to {_md["deck_z"]:.1f} m over '
+            f'{_s[_b] - _s[_a]:.0f} m; the LiDAR surface there read {_was:.1f} m')
 # Reading structures straight off the LiDAR surface, for the port's unmapped industry.
 #
 # The gate is veg5.npy, Metro Vancouver's land cover, used as a negative filter: extrude the

@@ -23,7 +23,20 @@ A manifest entry:
    "z": "sea",                         where the model's z=0 sits: "sea" for absolute metres
                                        above sea level, "ground" to drop it on the terrain
                                        under its anchor, or a number
-   "replaces": "Lions Gate Bridge"}    suppress this bridge's generated superstructure
+   "replaces": "Lions Gate Bridge",    suppress this bridge's generated superstructure
+   "deck_z": 36.0}                     optional, bridges only: the roadway's true height above
+                                       sea over this model's span
+
+`deck_z` exists because the bake reads a bridge deck's height off the LiDAR surface along its
+centreline, and for a through-truss or a through-arch that surface is the superstructure, not
+the road. Burrard's deck is 36 m and its arch crowns at 46.9; sampled down the centreline the
+LiDAR returns 45-47 everywhere between the galleries, because the arch fills the whole
+cross-section. The bake therefore drew the roadway riding over the top of the arch instead of
+passing through it.
+
+Only the few bridges with hand-built models can know better, and they already had to measure
+the deck to place the model on it. So they say. Outside the model's own extent the LiDAR
+profile is used unchanged, and the two are blended so the deck stays a smooth curve.
 
 Authoring, in Blender or anything else:
 
@@ -115,9 +128,12 @@ def load(dirpath, fwd, mat_of, sty_of, log=print):
             log(f'model {e["file"]}: no {"style" if kind == "building" else "material"} '
                 f'called {want!r}, skipped')
             continue
+        deck = e.get('deck_z')
         out.append(dict(name=e['file'], xyz=xyz, idx=F, kind=kind, mat=idx_,
                         z_mode=e.get('z', 'sea'), anchor=(ax, an),
                         replaces=(e.get('replaces') or '').strip(),
+                        deck_z=(None if deck is None else float(deck)),
+                        xy_min=tuple(xyz[:, :2].min(0)), xy_max=tuple(xyz[:, :2].max(0)),
                         span=span, tris=len(F)))
         log(f'model {e["file"]}: {len(V):,} vertices, {len(F):,} triangles, {span:.0f} m across, '
             f'{kind} {want}' + (f', replacing {e["replaces"]}' if e.get('replaces') else ''))
