@@ -15,7 +15,9 @@ export default defineConfig({
   root,
   publicDir: join(root, 'static'),
   build: { outDir: join(root, '../dist'), emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
-  server: { port: 5173, host: true, proxy: { '/api': 'http://localhost:8787' } },
+  // the API goes wherever the server was told to listen, so a second copy on another port
+  // (a worktree, a second branch) is reachable without editing this file
+  server: { port: 5173, host: true, proxy: { '/api': `http://localhost:${process.env.PORT ?? 8787}` } },
   plugins: [{
     name: 'city-gz',
     configureServer(s) {

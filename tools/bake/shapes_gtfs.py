@@ -104,10 +104,20 @@ for (rid, d), lst in by_rd.items():
         if len(kept) >= 4: break
         if sid not in pts or len(pts[sid]) < 2: continue
         g = line_of(sid).simplify(3)
-        # clip, don't just test: a bus route to Langley is 40 km of geometry for the 3 km of it
-        # that is actually in frame, and shapes.json is read whole before the city appears
-        g = g.intersection(FRAME)
-        for part in (g.geoms if g.geom_type == 'MultiLineString' else [g]):
+        # Clip, don't just test: a bus route to Langley is 40 km of geometry for the 3 km of it
+        # that is actually in frame, and shapes.json is read whole before the city appears.
+        #
+        # But clip only when there is something to clip. A bus route is rarely a simple line --
+        # route 14 doubles back through the UBC loop -- and intersecting a self-touching line
+        # with a polygon nodes it at every crossing, so an entirely in-frame route came back as
+        # three disconnected pieces with the bus's own line broken under it. Containment is a
+        # bounds test, so asking first is nearly free. (trip_shapes.py does the same thing.)
+        x0, n0, x1, n1 = g.bounds; fx0, fn0, fx1, fn1 = FRAME.bounds
+        if not (x0 >= fx0 and n0 >= fn0 and x1 <= fx1 and n1 <= fn1): g = g.intersection(FRAME)
+        # A clip against a box can also yield a GeometryCollection -- a LineString plus the Point
+        # where the route merely touches the boundary -- and reading only MultiLineString dropped
+        # the whole route when that happened.
+        for part in (g.geoms if hasattr(g, 'geoms') else [g]):
             if part.is_empty or part.geom_type != 'LineString' or part.length < 150: continue
             if len(kept) >= 4 or any(part.hausdorff_distance(o) < 25 for o in kept): continue
             kept.append(part); chosen[rid].append((d, part))

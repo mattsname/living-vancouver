@@ -5,7 +5,17 @@ import { csv } from '../../core/adapter.ts';
 type Field = number | Buffer;
 export function pb(buf: Buffer): Map<number, Field[]> {
   const out = new Map<number, Field[]>(); let i = 0;
-  const varint = () => { let r = 0, m = 1, b; do { if (i >= buf.length) throw new Error('truncated protobuf'); b = buf[i++]; r += (b & 127) * m; m *= 128; } while (b & 128); return r; };
+  const varint = () => {
+    let r = 0, m = 1, b, n = 0, lo = 0;
+    do {
+      if (i >= buf.length) throw new Error('truncated protobuf'); b = buf[i++];
+      r += (b & 127) * m; m *= 128; if (n < 5) lo |= (b & 127) << (7 * n); n++;
+    } while (b & 128);
+    // A negative int32 or int64 is sign-extended to the full ten groups. Accumulated as a float
+    // that rounds to a multiple of 2048, so a delay of -78 s came back as 1.8446744069e19 and
+    // no arithmetic could recover the 78. The low 32 bits are exact, and are the number.
+    return n < 10 ? r : lo | 0;
+  };
   while (i < buf.length) {
     const tag = varint(), no = Math.floor(tag / 8), wt = tag & 7; let v: Field;
     if (wt === 0) v = varint();
@@ -37,6 +47,66 @@ export function vehiclePositions(buf: Buffer): { t?: number; vehicles: RtVehicle
   }
   const t = num(head, 3);
   return { t: t ? t * 1000 : undefined, vehicles };
+}
+
+export interface RtStopTime {
+  /** stop_sequence within the trip */
+  seq?: number;
+  stop?: string;
+  /** SCHEDULED 0 · SKIPPED 1 · NO_DATA 2 · UNSCHEDULED 3 */
+  rel?: number;
+  /** seconds; positive is late */
+  arrDelay?: number;
+  /** epoch ms */
+  arrTime?: number;
+  depDelay?: number;
+  depTime?: number;
+}
+export interface RtTrip {
+  trip: string;
+  route?: string;
+  dir?: number;
+  /** the service date the trip belongs to, YYYYMMDD */
+  date?: string;
+  /** HH:MM:SS the trip was booked to start, for frequency-based service */
+  startTime?: string;
+  vehicle?: string;
+  /** SCHEDULED 0 · ADDED 1 · UNSCHEDULED 2 · CANCELED 3 */
+  rel?: number;
+  /** epoch ms, when the producer last touched this trip */
+  t?: number;
+  /** trip-level delay in seconds, if the producer publishes one */
+  delay?: number;
+  /** remaining stops, earliest first */
+  stops: RtStopTime[];
+}
+
+/** GTFS-realtime TripUpdates. */
+export function tripUpdates(buf: Buffer): { t?: number; trips: RtTrip[] } {
+  const feed = pb(buf), head = msg(feed, 1), trips: RtTrip[] = [];
+  for (const e of feed.get(2) ?? []) {
+    if (!Buffer.isBuffer(e)) continue;
+    const ent = pb(e), u = msg(ent, 3), trip = msg(u, 1); if (!u || !trip) continue;
+    const id = str(trip, 1); if (!id) continue;
+    const t = num(u, 4), stops: RtStopTime[] = [];
+    for (const s of u.get(2) ?? []) {
+      if (!Buffer.isBuffer(s)) continue;
+      const st = pb(s), arr = msg(st, 2), dep = msg(st, 3);
+      const at = num(arr, 2), dt = num(dep, 2);
+      stops.push({
+        seq: num(st, 1), stop: str(st, 4), rel: num(st, 5),
+        arrDelay: num(arr, 1), arrTime: at ? at * 1000 : undefined,
+        depDelay: num(dep, 1), depTime: dt ? dt * 1000 : undefined,
+      });
+    }
+    stops.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    trips.push({
+      trip: id, route: str(trip, 5), dir: num(trip, 6), date: str(trip, 3), startTime: str(trip, 2), rel: num(trip, 4),
+      vehicle: str(msg(u, 3), 1), t: t ? t * 1000 : undefined, delay: num(u, 5), stops,
+    });
+  }
+  const ft = num(head, 3);
+  return { t: ft ? ft * 1000 : undefined, trips };
 }
 
 /** Read selected files from a GTFS zip (central directory, stored or deflated; no zip64). */

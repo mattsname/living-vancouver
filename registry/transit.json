@@ -586,6 +586,31 @@
   "activation": "TRANSLINK_API_KEY"
  },
  {
+  "id": "translink-trips",
+  "name": "TransLink trip updates",
+  "provider": "TransLink",
+  "category": "transit",
+  "docs": "https://developer.translink.ca",
+  "endpoint": "https://gtfsapi.translink.ca/v3/gtfsrealtime",
+  "dataType": "GTFS-realtime TripUpdates protobuf: predicted arrival, departure and deviation from the timetable at every remaining stop of a trip",
+  "coverage": "Buses working a trip now. SkyTrain, SeaBus and West Coast Express publish none.",
+  "auth": "required key",
+  "pricing": "free",
+  "rateLimit": "not published in response headers; the feed refreshes every 30 s",
+  "updateFrequency": "30 s",
+  "observedLatency": "feed header 10-25 s old",
+  "license": "TransLink Open API Terms of Use; attribution to TransLink",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-15",
+   "result": "HTTP 200, 436 kB, 497 trips, 9,893 stop predictions, 17 cancelled; deviation p10 -141 s, median +9 s, p90 +236 s"
+  },
+  "limitations": "The deviation at a stop still ahead is TransLink's forecast, not a measurement, and is labelled estimated. stop_sequence is not always monotonic -- trip 15440379 published sequence 1 with a predicted time later than sequence 9 -- so the stop a bus is working toward is chosen by predicted time instead. No trip-level delay or timestamp field is populated.",
+  "adapter": "translink-trips",
+  "activation": "TRANSLINK_API_KEY"
+ },
+ {
   "id": "translink-rail",
   "name": "SkyTrain, SeaBus and West Coast Express from the timetable",
   "provider": "TransLink",

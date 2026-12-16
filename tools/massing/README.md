@@ -147,12 +147,14 @@ same hash on both ports is the same camera.
 
 ## In the bake
 
-Two flags, both off by default, so a plain `sh tools/bake.sh` is what it always was:
+Both on by default since the 16 December integration, so a plain `sh tools/bake.sh` reads roofs
+as tiers and measures their colour. The side-by-side that decided it is above, and in
+`OVERNIGHT_REPORT-geometry.md`.
 
 | | |
 |---|---|
-| `BAKE_TIERS=1` | roofs read as tiers, through `tiers.py` |
-| `BAKE_COLOUR` | roof colour measured off the imagery. Follows `BAKE_TIERS` unless set |
+| `BAKE_TIERS=0` | back to one prism per footprint, which is what the city was before |
+| `BAKE_COLOUR=0` | no measured colour; every roof falls back to the palette. Follows `BAKE_TIERS` unless set, so this is also the lever when the bake is network-bound rather than CPU-bound |
 
 What each gives a building, generated or hand-made alike:
 

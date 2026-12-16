@@ -1,0 +1,122 @@
+import { toLat, toLon } from '../../../shared/geo.ts';
+import type { Engine } from '../engine/engine.ts';
+import type { Live } from '../live/store.ts';
+import type { JourneyDoc, JourneyLeg, JourneyLine } from '../live/journey.ts';
+import { fTime, h } from './dom.ts';
+
+export interface Point { name: string; lat: number; lon: number }
+
+/**
+ * The journey drawer: two points, a time, and what the timetable says you can do about it.
+ *
+ * The answer is a planned journey, the real buses on it where the feeds have them, and a
+ * chance of arriving. The chance is only as good as the history behind it, so the panel says
+ * which model answered: a flat guess by mode until the recorder has enough, the measured
+ * distribution for that route and hour after.
+ */
+export class JourneyPanel {
+  from: Point | null = null;
+  to: Point | null = null;
+  /** which end the next map click sets, if any */
+  picking: 'from' | 'to' | null = null;
+  /** minutes from now to leave */
+  offset = 0;
+  doc: JourneyDoc | null = null;
+  private busy = false;
+  private err = '';
+  /** called when anything changes so the drawer can redraw */
+  onChange: () => void = () => {};
+
+  constructor(private en: Engine, private live: Live, private line: JourneyLine) {}
+
+  /** Set an end from a world position, naming it from whatever is nearby. */
+  setPoint(which: 'from' | 'to', x: number, z: number, name: string) {
+    const p = { name, lat: toLat(z), lon: toLon(x) };
+    if (which === 'from') this.from = p; else this.to = p;
+    this.picking = null;
+    void this.run();
+  }
+  swap() { const a = this.from; this.from = this.to; this.to = a; void this.run(); }
+  clear() { this.from = this.to = null; this.doc = null; this.err = ''; this.line.clear(); this.onChange(); }
+
+  async run() {
+    this.onChange();
+    if (!this.from || !this.to) return;
+    this.busy = true; this.err = ''; this.onChange();
+    try {
+      const at = Date.now() + this.offset * 60e3;
+      const q = `from=${this.from.lat.toFixed(5)},${this.from.lon.toFixed(5)}&to=${this.to.lat.toFixed(5)},${this.to.lon.toFixed(5)}&at=${at}`;
+      const r = await fetch('/api/plan?' + q);
+      const d = (await r.json()) as JourneyDoc;
+      if (!r.ok || d.error) { this.err = d.error ?? 'The planner could not answer.'; this.doc = null; this.line.clear(); }
+      else { this.doc = d; await this.line.show(d); }
+    } catch { this.err = 'The planner could not be reached.'; this.doc = null; this.line.clear(); }
+    this.busy = false; this.onChange();
+  }
+
+  /** The live vehicle working one leg of the journey, if the feeds have it. */
+  private liveOn(l: JourneyLeg) {
+    if (!l.trip) return null;
+    for (const e of this.live.entities.values()) if (e.props.trip === l.trip) return e;
+    return null;
+  }
+
+  render(el: HTMLElement, fly: (lon: number, lat: number) => void, select: (id: string) => void) {
+    const end = (which: 'from' | 'to', label: string) => {
+      const p = which === 'from' ? this.from : this.to;
+      return h('div', { class: 'jend' + (this.picking === which ? ' pick' : '') },
+        h('span', { class: 'jlab' }, label),
+        h('button', { class: 'jpick', onclick: () => { this.picking = this.picking === which ? null : which; this.onChange(); } },
+          p ? p.name : this.picking === which ? 'Click the map…' : 'Choose a point'),
+        p ? h('button', { class: 'del', 'aria-label': 'Go to ' + p.name, title: 'Go there', onclick: () => fly(p.lon, p.lat) }, '◎') : null);
+    };
+    const kids: (Node | null)[] = [
+      h('div', { class: 'dh' }, h('h2', {}, 'Journey'), this.from || this.to ? h('button', { onclick: () => this.clear() }, 'Clear') : null),
+      end('from', 'From'), end('to', 'To'),
+      h('div', { class: 'chips' },
+        h('button', { onclick: () => this.swap(), disabled: !this.from && !this.to }, 'Swap'),
+        ...[0, 15, 30, 60].map((m) => h('button', { class: this.offset === m ? 'on' : '', onclick: () => { this.offset = m; void this.run(); } }, m ? `+${m} min` : 'Leave now'))),
+      h('p', { class: 'quiet' }, this.picking ? 'Click anywhere on the city to set that end.' : 'Pick two points. Walking is straight-line distance with a detour allowance, not street routing.'),
+    ];
+    if (this.busy) kids.push(h('p', { class: 'quiet' }, 'Planning…'));
+    else if (this.err) kids.push(h('p', { class: 'quiet' }, this.err));
+    else if (this.doc) {
+      const d = this.doc, c = d.chance;
+      kids.push(h('div', { class: 'dh' }, h('h2', {}, `${d.minutes} min`), h('span', { class: 'quiet' }, `${fTime(d.depart)} → ${fTime(d.arrive)}`)),
+        h('p', { class: 'quiet' }, `${d.transfers} change${d.transfers === 1 ? '' : 's'} · ${(d.walkMetres / 1000).toFixed(1)} km walking · planned in ${d.ms} ms`),
+        h('ol', { class: 'jlegs' }, ...d.legs.map((l) => this.legRow(l, select))),
+        h('div', { class: 'dh' }, h('h2', {}, 'Arriving on time')),
+        h('div', { class: 'jprob' },
+          h('b', { class: pClass(c.p) }, `${Math.round(c.p * 100)}%`),
+          h('span', {}, ` chance of being there by ${fTime(d.arrive)}`)),
+        h('p', { class: 'quiet' }, `Nine journeys in ten arrive by ${fTime(d.arrive + c.p90ArriveS * 1000)}.`),
+        ...c.links.map((k) => h('p', { class: 'quiet jlink' }, `Change at ${k.at}: ${Math.round(k.bufferS / 60)} min to spare, ${Math.round(k.p * 100)}% it holds.`)),
+        h('p', { class: 'note' + (c.source === 'measured' ? '' : ' soft') },
+          c.source === 'measured' ? 'Measured: ' : 'Placeholder model: ', c.note, '.',
+          c.source === 'measured' ? '' : ' It will become a measured one on its own as the recorder fills up.'));
+    }
+    el.replaceChildren(...(kids.filter(Boolean) as Node[]));
+  }
+
+  private legRow(l: JourneyLeg, select: (id: string) => void) {
+    if (l.mode === 'walk') {
+      return h('li', { class: 'jleg walk' }, h('i', {}), h('div', {},
+        h('b', {}, `Walk ${l.metres && l.metres >= 1000 ? (l.metres / 1000).toFixed(1) + ' km' : Math.round(l.metres ?? 0) + ' m'}`),
+        h('span', { class: 'quiet' }, ` to ${l.to.name}`)));
+    }
+    const e = this.liveOn(l);
+    const late = typeof l.delay === 'number' ? l.delay : e && typeof e.props.delay === 'number' ? (e.props.delay as number) : null;
+    return h('li', { class: 'jleg ride' },
+      h('i', { style: `--c:${/^#[0-9a-f]{6}$/i.test(l.color ?? '') ? l.color : '#e0a526'}` }),
+      h('div', {},
+        h('b', {}, `${l.routeShort || l.routeName} ${l.headsign ? '· ' + l.headsign : ''}`),
+        h('span', { class: 'quiet' }, ` ${fTime(l.dep)} ${l.from.name} → ${fTime(l.arr)} ${l.to.name}${l.calls ? ` (${l.calls} stops)` : ''}`),
+        e ? h('p', { class: 'jlive' },
+          h('button', { class: 'lk', onclick: () => select(e.id) }, 'This bus is running now'),
+          late != null ? h('em', { class: late > 300 ? 'l-bad' : late > 120 ? 'l-late' : late < -120 ? 'l-early' : 'l-ok' },
+            Math.abs(late) < 60 ? ' · on time' : late > 0 ? ` · ${Math.round(late / 60)} min behind` : ` · ${Math.round(-late / 60)} min ahead`) : null)
+          : h('p', { class: 'quiet jlive' }, l.dep > Date.now() + 60e3 ? 'Has not started this trip yet.' : 'Not reporting a position.')));
+  }
+}
+
+const pClass = (p: number) => (p >= 0.85 ? 'l-ok' : p >= 0.6 ? 'l-late' : 'l-bad');

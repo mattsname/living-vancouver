@@ -816,19 +816,19 @@ if os.path.exists(_RM):
     except Exception as _e:
         log(f'removals.json unreadable, removing nothing: {_e}')
 if REMOVED: log('removals', len(REMOVED), 'buildings from removals.json')
-# Read a roof as a stack of tiers instead of as one height. Off by default, so a plain bake is
-# byte for byte what it was; BAKE_TIERS=1 turns it on.
+# Read a roof as a stack of tiers instead of as one height. On by default since the 16 December
+# integration; BAKE_TIERS=0 goes back to one prism per footprint.
 #
-# Opt-in because it changes what the city looks like, not just how it is built. The reading is
-# better -- Overture states 25 m for Park Place and the surface has 140, and 17 buildings on the
-# downtown tile are at least 40 m taller than the single prism draws them -- but it is the kind
-# of better that somebody should look at before it becomes the default. tools/massing/README.md
-# has the before and after, the triangle count and what is still missing.
-TIERS = os.environ.get('BAKE_TIERS') == '1'
+# It was opt-in while it was being judged, because it changes what the city looks like, not just
+# how it is built: Overture states 25 m for Park Place and the surface has 140, and 17 buildings
+# on the downtown tile are at least 40 m taller than the single prism draws them. The side-by-side
+# is in tools/massing/README.md and in OVERNIGHT_REPORT-geometry.md, and the reading it gives is
+# the better one -- a skyline instead of a plateau -- for 0.9-1.8% more triangles on screen.
+TIERS = os.environ.get('BAKE_TIERS', '1') == '1'
 if TIERS:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'massing'))
     import tiers as _tiers
-    log('BAKE_TIERS=1: roofs read as tiers (tools/massing/tiers.py)')
+    log('roofs read as tiers (tools/massing/tiers.py); BAKE_TIERS=0 for one prism per footprint')
 # Roof colour measured off the city's imagery basemap, carried to the shader as four bytes a
 # vertex. On by default wherever the tiers are, because the two together are the thing that was
 # being judged; BAKE_COLOUR=0 turns it off and BAKE_COLOUR=1 turns it on without the tiers.

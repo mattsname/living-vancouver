@@ -80,5 +80,20 @@ get https://gtfs-static.translink.ca/gtfs/google_transit.zip "$G/misc/gtfs.zip"
 # The timetable for the things TransLink does not report live: SkyTrain, SeaBus, West Coast
 # Express. Read by the translink-rail adapter, which has no other way to know where a train is.
 "$PY" tools/bake/rail_schedule.py "$G/misc/gtfs.zip" "$ROOT/data/rail-schedule.json" || true
+# Everything below writes into data/, not into the city, and is read by the server rather than
+# the browser. None of it is on the client's critical path, so each is allowed to fail without
+# taking the city with it -- the features that read these files check for them and go quiet.
+#
+# Every shape in the feed, keyed by shape_id, so a selected bus can be shown the line it is
+# actually working rather than its route's representative one. Needs $OUT for the height grid,
+# so it runs after bake.py.
+"$PY" tools/bake/trip_shapes.py "$G" "$G/misc/gtfs.zip" "$OUT" "$ROOT/data" "$AREA" || true
+# stop_times.txt packed into parallel Int32 columns for the journey planner: 92 MB of text as a
+# few MB the server loads into typed arrays with no parsing.
+"$PY" tools/bake/timetable.py "$G/misc/gtfs.zip" "$ROOT/data" || true
+# BC Ferries route geometry and departure times for Horseshoe Bay and Tsawwassen. A separate
+# feed, and a separate licence question -- read registry/sea.json:bc-ferries-gtfs before
+# changing this. Taken once per bake, never polled, always labelled scheduled.
+"$PY" tools/bake/bc_ferries.py http://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip "$ROOT/data" "$AREA" || true
 "$PY" tools/bake/codec.py "$OUT"
 echo "City baked into $OUT"

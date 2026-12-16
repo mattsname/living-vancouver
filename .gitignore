@@ -1,8 +1,10 @@
 # dependencies and builds
 node_modules/
 dist/
-# geographic sources and the baked city (see README: get or rebuild)
-.geo/
+# geographic sources and the baked city (see README: get or rebuild). Unsuffixed, so it also
+# covers the .geo symlink a worktree uses to borrow the main checkout's sources: a trailing
+# slash matches a directory but not a symlink to one.
+.geo
 web/public/
 release/
 # runtime state. Anchored: an unanchored "data/" also hid tools/bake/data, which is
@@ -40,4 +42,3 @@ tools/bake/models/reference/*
 # the massing trial's working directory: downloaded city datasets, orthophoto patches, the
 # meshes it writes to compare. Everything in here is rebuilt by tools/massing/build.py.
 .work/
-/.geo
