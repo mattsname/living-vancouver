@@ -73,6 +73,37 @@ describe('dev edit mode stays on localhost', () => {
   });
 });
 
+// Skipped until somebody has run tools/massing/build.py, which writes into .work. When it has
+// run, the tiles it wrote have to be loadable by the same decoder the city uses -- the whole
+// point of writing the engine's own format rather than only glTF.
+const massing = ROOT + '.work/tile00/massing/0_0.bin.gz';
+describe.skipIf(!existsSync(massing))('massing tiles', () => {
+  const read = (p: string) => { const z = gunzipSync(readFileSync(p)); return decodeTile(z.buffer.slice(z.byteOffset, z.byteOffset + z.byteLength) as ArrayBuffer); };
+  it('decodes, with every index and coordinate in range', () => {
+    const { head, s } = read(massing);
+    const n = s.p.length / 4;
+    expect(n).toBeGreaterThan(1000);
+    expect(Math.max(...Array.from(s.i as Uint16Array))).toBeLessThan(n);
+    // int16 at 1/16 m from the tile centre: anything past 2047.9 m has already wrapped
+    let far = 0; for (let i = 0; i < s.p.length; i += 4) far = Math.max(far, Math.abs(s.p[i] / 16), Math.abs(s.p[i + 2] / 16));
+    expect(far).toBeLessThan(2047.9);
+    expect(s.info.length / 7).toBe(head.names.length - 1);
+  });
+  it('carries a measured colour the shader can read', () => {
+    const { s } = read(massing);
+    expect(s.c.length).toBe(s.p.length);
+    let with_ = 0; for (let i = 3; i < s.c.length; i += 4) if (s.c[i] > 0) with_++;
+    expect(with_).toBe(s.c.length / 4);
+  });
+  it('is the heavier of the two, and the comparison says by how much', () => {
+    const now = ROOT + '.work/tile00/current/0_0.bin.gz';
+    expect(read(now).s.c).toBeUndefined();            // the bake has no colour section
+    const cmp = JSON.parse(readFileSync(ROOT + '.work/tile00/compare.json', 'utf8'));
+    expect(cmp.tiers_triangles).toBeGreaterThan(cmp.current_triangles);
+    expect(cmp.bin_bytes / cmp.current_bin_bytes).toBeLessThan(3);
+  });
+});
+
 describe('removals', () => {
   const r = JSON.parse(readFileSync(ROOT + 'removals.json', 'utf8'));
   it('is a list of building keys the bake can match', () => {
