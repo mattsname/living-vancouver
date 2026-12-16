@@ -2,6 +2,7 @@
 node_modules/
 dist/
 # geographic sources and the baked city (see README: get or rebuild)
+.geo
 .geo/
 web/public/
 release/

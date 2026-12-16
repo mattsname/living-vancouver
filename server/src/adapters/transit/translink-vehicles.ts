@@ -1,6 +1,7 @@
 import { csv, defineAdapter } from '../../core/adapter.ts';
 import { inBounds, type Entity, type EntityKind } from '../../../../shared/model.ts';
 import { unzip, vehiclePositions } from './_gtfs.ts';
+import { propsForTrip } from './_reliability.ts';
 import { boatKey, transitBoats } from '../sea/_ais.ts';
 
 const RT = 'https://gtfsapi.translink.ca/v3/gtfsposition';
@@ -56,6 +57,9 @@ export default defineAdapter({
           // the GTFS route_id, which is what shapes.json is keyed by so a vehicle can snap to its line
           route: v.route, color: r?.color, name: r?.short ?? r?.name, vehicle: v.label, trip: v.trip, stop: v.stop,
           status: v.status, occupancy: v.occupancy != null ? OCC[v.occupancy] : undefined,
+          // how late it is and whether it is closing on the bus in front, from the trip-update
+          // feed that `translink-trips` reads. Absent when that feed has nothing on this trip.
+          ...propsForTrip(v.trip, v.label, now),
         },
       });
     }

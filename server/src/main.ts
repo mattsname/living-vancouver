@@ -16,6 +16,7 @@ import { Runner } from './core/runtime.ts';
 import { Store } from './core/store.ts';
 import { userAgent } from './core/http.ts';
 import { Intelligence } from './intel/engine.ts';
+import { Recorder } from './record/recorder.ts';
 
 loadEnv(); installLog(); startWatchdog();
 const gz = promisify(gzip);
@@ -36,6 +37,20 @@ const startPolling = () => runners.sort((a, b) => a.adapter.intervalMs - b.adapt
 for (const a of adapters) if (!registry.some((r) => r.id === a.id)) console.warn(`adapter ${a.id} has no registry record`);
 
 const intel = new Intelligence(store, db);
+
+/** The long record, in its own file so it can be pruned, backed up and lost separately. */
+let recorder: Recorder | null = null;
+if ((process.env.RECORD ?? '1') !== '0') {
+  try {
+    recorder = new Recorder(store, join(DATA, process.env.RECORD_DB ?? 'transit-log.db'), {
+      intervalMs: +(process.env.RECORD_INTERVAL_MS ?? 30e3),
+      rawDays: +(process.env.RECORD_RAW_DAYS ?? 7),
+      heartbeatMs: +(process.env.RECORD_HEARTBEAT_MS ?? 600e3),
+    }).start();
+    console.log(`recording transit to ${process.env.RECORD_DB ?? 'transit-log.db'}, ${process.env.RECORD_RAW_DAYS ?? 7} days of raw rows`);
+  } catch (e) { console.error('transit log disabled:', e); }
+}
+
 const seen = new Map<string, string>();
 const safe = (name: string, fn: () => void) => () => { try { fn(); } catch (e) { console.error(`${name}:`, e); } };
 const timers = [
@@ -159,6 +174,20 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       const { stopPredictions } = await import('./adapters/transit/_predictions.ts');
       return send(req, res, await cached('p:' + id, 25000, () => { predictBudget--; return stopPredictions(r.ctx, id); }));
     }
+    case '/api/trip': {
+      // the route one selected bus is working, with its stops. Immutable per trip for the life
+      // of a signup period, so it caches hard.
+      const id = q.get('id') ?? '';
+      if (!/^[\w.:-]{1,60}$/.test(id)) return send(req, res, { error: 'bad trip' }, 400);
+      const { tripShape } = await import('./transit/shapes.ts');
+      const s = tripShape(id, process.env.DATA_DIR ?? 'data');
+      if (!s) return send(req, res, { error: 'unknown trip' }, 404, 'public, max-age=300');
+      return send(req, res, s, 200, 'public, max-age=86400');
+    }
+    case '/api/record': {
+      if (!recorder) return send(req, res, { running: false, reason: 'RECORD=0 or the log could not be opened' });
+      return send(req, res, await cached('record', 20000, async () => recorder!.status()), 200, 'public, max-age=20');
+    }
     case '/api/img': return image(req, res, q);
   }
   send(req, res, { error: 'not found' }, 404);
@@ -213,5 +242,6 @@ for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => {
   if (closing) process.exit(0); closing = true;
   runners.forEach((r) => r.stop()); timers.forEach(clearInterval);
   safe('final', () => { db?.writeEvents(store, seen); db?.close(); })();
+  safe('record', () => { recorder?.stop(); recorder?.log.close(); })();
   streams.closeAll(); server.closeIdleConnections(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500);
 });
