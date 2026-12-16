@@ -21,26 +21,84 @@ from mathutils import Vector
 # inside the footprint, so they include masts and plant rooms.
 SPEC = {
     # bridges: length along the deck, deck width, deck height above sea at the anchor
-    'lions-gate':      dict(kind='structure', mat='deckside', size=(1547, 13.0, 111),
-                            lon=-123.14190, lat=49.31181, bearing=31,
+    'lions-gate':      dict(kind='structure', mat='deckside', size=(854, 21, 116),
+                            lon=-123.13783, lat=49.31623, bearing=31,
                             replaces='Lions Gate Bridge',
-                            note='anchor at the south abutment; deck rises 16->66 m, towers 111 m above deck'),
-    'ironworkers':     dict(kind='structure', mat='deckside', size=(2449, 13.3, 60),
-                            lon=-123.02613, lat=49.29161, bearing=359,
+                            note='towers and cables only; the deck is drawn by the bake. Anchor '
+                                 'is the main-span midpoint, z is absolute metres above sea. '
+                                 'Towers reach 111 m, about 48-54 m above the deck -- NOT the '
+                                 '115 m the old generator assumed'),
+    'ironworkers':     dict(kind='structure', mat='deckside', size=(556, 16, 55),
+                            lon=-123.02624, lat=49.29729, bearing=359,
                             replaces='Ironworkers Memorial Second Narrows Crossing',
-                            note='cantilever through-truss, main span 335 m, deck 13->65 m'),
-    'second-narrows-rail': dict(kind='structure', mat='deckside', size=(650, 9.0, 45),
-                            lon=-123.02400, lat=49.29400, bearing=359,
-                            replaces='Second Narrows Rail Bridge',
-                            note='vertical-lift through-truss; the lift span towers are the point'),
+                            note='a DECK cantilever truss: the roadway rides on top and the '
+                                 'steel hangs below, 32 m deep over the piers and 8.5 m at '
+                                 'mid-span. The generator drew a through-truss with the chord '
+                                 'above the deck, which is the wrong member of the family'),
+    'second-narrows-rail': dict(kind='structure', mat='deckside', size=(184, 14, 77.6),
+                            lon=-123.02452, lat=49.29470, bearing=2, deck_z=27.8,
+                            replaces='North Shore Industrial Line',
+                            note='the lift span only, anchored at its midpoint -- the 662 m of '
+                                 'approach either side is the bake\'s own deck and is correct. '
+                                 'Towers 75.6 m, 170 m apart. The scan caught the span RAISED '
+                                 '(deck ~58 m against 27.5 on the approaches) and the first '
+                                 'build matched that; it is modelled LOWERED now, because the '
+                                 'bake draws one continuous deck per bridge and cannot draw the '
+                                 'gap a raised span leaves under it'),
+    'burrard':         dict(kind='structure', mat='deckside', size=(124, 33.6, 47.6),
+                            lon=-123.13684, lat=49.27551, bearing=64, deck_z=36.0,
+                            replaces='Burrard Street Bridge',
+                            note='the main span only. OSM tags it `beam`, so the generator adds '
+                                 'nothing and the bake draws 866 m of bare deck; this puts the '
+                                 'two 47.3 m galleries and the 46.9 m through-arch back. The '
+                                 'approach viaduct either side is the bake\'s deck and is right. '
+                                 'deck_z 36.0 is measured outboard of the arch ribs, where the '
+                                 'roadway is actually visible; down the centreline the LiDAR '
+                                 'returns the arch at 45-47 and the bake drew the road on it'),
     'alex-fraser':     dict(kind='structure', mat='deckside', size=(2515, 17.0, 154),
                             lon=-122.94969, lat=49.16973, bearing=161,
                             replaces='Alex Fraser Bridge',
                             note='cable-stayed, towers 154 m, main span 465 m'),
     # buildings: footprint long side, short side, height
-    'vancouver-house': dict(kind='building', mat='glass', size=(132, 52, 149),
-                            lon=-123.13090, lat=49.27490, bearing=18,
-                            note='the twist is the whole point; 149 m architectural, 157 to the mast'),
+    'marine-building': dict(kind='building', mat='stone', size=(57, 40, 97.2),
+                            lon=-123.11710, lat=49.28751, bearing=23,
+                            replaces='Marine Building',
+                            note='97.2 m, not the 143.3 m the LiDAR reports: that peak is the '
+                                 'glass tower next door leaning into the Overture polygon. The '
+                                 'shaft runs uncut to 72%% and all the setbacks are above it'),
+    'vpl':             dict(kind='building', mat='stone', size=(148, 79, 94.4),
+                            lon=-123.11552, lat=49.27969, bearing=225,
+                            replaces='VPL: Central Library',
+                            note='three masses in one polygon: the office tower (85 m) fills the '
+                                 'NE third, the drum is 41 m and the detached screen 31. The '
+                                 '94.4 m peak is the tower, so a single box here would be 94 m '
+                                 'of library'),
+    'hotel-europe':    dict(kind='building', mat='brick', size=(46.1, 18.4, 24.8),
+                            lon=-123.10341, lat=49.28340, bearing=273,
+                            replaces='Hotel Europe',
+                            note='the flatiron wedge, extruded from its real outline: 18.4 m '
+                                 'across the back tapering 46 m to the prow. The cornice is the '
+                                 'other half of the recognition'),
+    'hotel-vancouver': dict(kind='building', mat='stone', size=(80.6, 78.3, 112.2),
+                            lon=-123.12109, lat=49.28375, bearing=224,
+                            replaces='Fairmont Hotel Vancouver',
+                            note='the chateau roof sits on a 26 x 57 m tower, not on the 80 x 78 '
+                                 'footprint. Getting that wrong is what made the first attempt '
+                                 'a lumpy roof with four spikes through it'),
+    'sun-tower':       dict(kind='building', mat='stone', size=(37, 23, 76),
+                            lon=-123.10847, lat=49.28098, bearing=217,
+                            replaces='Sun Tower'),
+    'dominion-building': dict(kind='building', mat='brick', size=(53, 27, 50),
+                            lon=-123.10967, lat=49.28296, bearing=195,
+                            replaces='Dominion Building'),
+    'vancouver-house': dict(kind='building', mat='glass', size=(89, 48, 157.6),
+                            lon=-123.13090, lat=49.27490, bearing=198,
+                            replaces='Vancouver House',
+                            note='NOT a twist -- the plate changes shape, triangle to '
+                                 'quadrilateral, over the bottom 40 per cent, then runs straight. 149 m '
+                                 'architectural, 157.6 to the mast. The Overture polygon is '
+                                 '132 m long because it swallows the Granville ramp structure; '
+                                 'the model draws the tower and its podium, 89 m'),
     'science-world':   dict(kind='building', mat='structure', size=(100, 92, 52.4),
                             lon=-123.10364, lat=49.27341, bearing=65,
                             replaces='Science World',
@@ -56,6 +114,13 @@ SPEC = {
                             replaces='Canada Place',
                             note='five fabric sails on a 24 m terminal roof, peaking at 56 m; '
                                  'the Pan Pacific at the landward end reaches 95 m, the prow 22'),
+    'convention-centre-west': dict(kind='building', mat='structure', size=(202.8, 141, 36.7),
+                            lon=-123.11597, lat=49.28908, bearing=113,
+                            replaces='Vancouver Convention Centre West',
+                            note='the roof is the building: a thin warped plane oversailing the '
+                                 'glass on every side, 28-29 m over most of its area and lifting '
+                                 'to 36.7 at the NE corner. The batch build used a flat-topped '
+                                 'wedge, which loses the only thing anyone recognises'),
     'pacific-centre':  dict(kind='building', mat='glass', size=(492, 79, 147),
                             lon=-123.11789, lat=49.28334, bearing=45,
                             note='block-wide footprint, includes the Art Gallery block'),
@@ -66,8 +131,26 @@ SPEC = {
                             lon=-123.12662, lat=49.28201, bearing=134),
     'paradox':         dict(kind='building', mat='glass', size=(61, 40, 193),
                             lon=-123.12419, lat=49.28684, bearing=134),
-    'rogers-arena':    dict(kind='building', mat='concrete', size=(167, 122, 98),
-                            lon=-123.10884, lat=49.27785, bearing=127),
+    'rogers-arena':    dict(kind='building', mat='concrete', size=(167, 122, 98.3),
+                            lon=-123.10884, lat=49.27785, bearing=127,
+                            replaces='Rogers Arena',
+                            note='the arena is 40.5 m, not 98. The 98 is a residential tower on '
+                                 'its podium sharing the polygon -- 405 cells in one corner '
+                                 'against 3,022 for the arena. The tower is modelled too, as a '
+                                 'box, because replacing the polygon would otherwise delete it'),
+    'museum-of-vancouver': dict(kind='building', mat='concrete', size=(89, 88.8, 26.4),
+                            lon=-123.14442, lat=49.27633, bearing=155,
+                            replaces='Museum of Vancouver',
+                            note='the Space Centre\'s conical hat, its overhanging eave and the '
+                                 'reverse flare into the oculus. The wing is clipped back off '
+                                 'the pavilion, so the model is 70 m long against the polygon\'s '
+                                 '89; extruding the whole block buries the cone'),
+    '777-hornby':      dict(kind='building', mat='glass', size=(74.6, 35.8, 76.4),
+                            lon=-123.12163, lat=49.28312, bearing=224,
+                            replaces='777 Hornby Street',
+                            note='a 36 x 34 m tower on half a 75 x 36 m podium, not a 75 m slab. '
+                                 'The height histogram is two clean peaks, 316 cells at 10-20 m '
+                                 'and 282 at 60-80, with nothing between them'),
 }
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -140,12 +223,19 @@ def export(name, force=False):
         print(f'    heads up: {len(bm.faces):,} triangles. The whole of downtown is about '
               '200,000, so this one model is a big share of the scene.')
 
-    # origin to the anchor: x and y centred, z to the base, so z=0 is the bottom of the model
-    ctr = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
+    # Origin to the anchor: x and y centred always. z depends on what the manifest will say.
+    # A model placed with z:"ground" is dropped onto the terrain, so its own z=0 must be its
+    # base. A model placed with z:"sea" carries absolute heights -- a bridge tower has to meet
+    # a deck the bake draws from LiDAR -- so re-zeroing it would quietly sink it by however
+    # far its base sits above the water. Lions Gate was built 2..117.6 m and would have been
+    # exported 0..115.6, landing 2 m low against its own deck.
+    keep_z = spec.get('kind') == 'structure'
+    ctr = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0.0 if keep_z else lo.z))
     path = os.path.join(HERE, f'{name}.obj')
     with open(path, 'w') as f:
         f.write(f'# {name}, exported for living-vancouver-port\n')
-        f.write(f'# {got[0]:.1f} x {got[1]:.1f} x {got[2]:.1f} m, origin at the base centre\n')
+        f.write(f'# {got[0]:.1f} x {got[1]:.1f} x {got[2]:.1f} m, origin '
+                f'{"at sea level, absolute heights kept" if keep_z else "at the base centre"}\n')
         for v in bm.verts:
             p = v.co - ctr
             f.write(f'v {p.x:.4f} {p.y:.4f} {p.z:.4f}\n')
@@ -167,6 +257,8 @@ def export(name, force=False):
              'z': 'ground' if spec['kind'] == 'building' else 'sea'}
     if spec.get('replaces'):
         entry['replaces'] = spec['replaces']
+    if spec.get('deck_z') is not None:
+        entry['deck_z'] = spec['deck_z']
     entries.append(entry)
     entries.sort(key=lambda e: e['file'])
     with open(man, 'w') as f:

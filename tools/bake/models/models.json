@@ -1,5 +1,15 @@
 [
  {
+  "file": "777-hornby.obj",
+  "lon": -123.12163,
+  "lat": 49.28312,
+  "bearing": 224,
+  "kind": "building",
+  "material": "glass",
+  "z": "ground",
+  "replaces": "777 Hornby Street"
+ },
+ {
   "file": "bc-place.obj",
   "lon": -123.11201,
   "lat": 49.2767,
@@ -10,6 +20,17 @@
   "replaces": "BC Place"
  },
  {
+  "file": "burrard.obj",
+  "lon": -123.13684,
+  "lat": 49.27551,
+  "bearing": 64,
+  "kind": "structure",
+  "material": "deckside",
+  "z": "sea",
+  "replaces": "Burrard Street Bridge",
+  "deck_z": 36.0
+ },
+ {
   "file": "canada-place.obj",
   "lon": -123.11135,
   "lat": 49.28862,
@@ -18,6 +39,16 @@
   "material": "structure",
   "z": "ground",
   "replaces": "Canada Place"
+ },
+ {
+  "file": "convention-centre-west.obj",
+  "lon": -123.11597,
+  "lat": 49.28908,
+  "bearing": 113,
+  "kind": "building",
+  "material": "structure",
+  "z": "ground",
+  "replaces": "Vancouver Convention Centre West"
  },
  {
   "file": "dominion-building.obj",
@@ -40,6 +71,46 @@
   "replaces": ""
  },
  {
+  "file": "hotel-europe.obj",
+  "lon": -123.10341,
+  "lat": 49.2834,
+  "bearing": 273,
+  "kind": "building",
+  "material": "brick",
+  "z": "ground",
+  "replaces": "Hotel Europe"
+ },
+ {
+  "file": "hotel-vancouver.obj",
+  "lon": -123.12109,
+  "lat": 49.28375,
+  "bearing": 224,
+  "kind": "building",
+  "material": "stone",
+  "z": "ground",
+  "replaces": "Fairmont Hotel Vancouver"
+ },
+ {
+  "file": "ironworkers.obj",
+  "lon": -123.02624,
+  "lat": 49.29729,
+  "bearing": 359,
+  "kind": "structure",
+  "material": "deckside",
+  "z": "sea",
+  "replaces": "Ironworkers Memorial Second Narrows Crossing"
+ },
+ {
+  "file": "lions-gate.obj",
+  "lon": -123.13783,
+  "lat": 49.31623,
+  "bearing": 31,
+  "kind": "structure",
+  "material": "deckside",
+  "z": "sea",
+  "replaces": "Lions Gate Bridge"
+ },
+ {
   "file": "marine-building.obj",
   "lon": -123.1171,
   "lat": 49.28751,
@@ -47,7 +118,27 @@
   "kind": "building",
   "material": "stone",
   "z": "ground",
-  "replaces": ""
+  "replaces": "Marine Building"
+ },
+ {
+  "file": "museum-of-vancouver.obj",
+  "lon": -123.14442,
+  "lat": 49.27633,
+  "bearing": 155,
+  "kind": "building",
+  "material": "concrete",
+  "z": "ground",
+  "replaces": "Museum of Vancouver"
+ },
+ {
+  "file": "rogers-arena.obj",
+  "lon": -123.10884,
+  "lat": 49.27785,
+  "bearing": 127,
+  "kind": "building",
+  "material": "concrete",
+  "z": "ground",
+  "replaces": "Rogers Arena"
  },
  {
   "file": "science-world.obj",
@@ -60,6 +151,17 @@
   "replaces": "Science World"
  },
  {
+  "file": "second-narrows-rail.obj",
+  "lon": -123.02452,
+  "lat": 49.2947,
+  "bearing": 2,
+  "kind": "structure",
+  "material": "deckside",
+  "z": "sea",
+  "replaces": "North Shore Industrial Line",
+  "deck_z": 27.8
+ },
+ {
   "file": "sun-tower.obj",
   "lon": -123.10847,
   "lat": 49.28098,
@@ -68,5 +170,25 @@
   "material": "stone",
   "z": "ground",
   "replaces": ""
+ },
+ {
+  "file": "vancouver-house.obj",
+  "lon": -123.1309,
+  "lat": 49.2749,
+  "bearing": 198,
+  "kind": "building",
+  "material": "glass",
+  "z": "ground",
+  "replaces": "Vancouver House"
+ },
+ {
+  "file": "vpl.obj",
+  "lon": -123.11552,
+  "lat": 49.27969,
+  "bearing": 225,
+  "kind": "building",
+  "material": "stone",
+  "z": "ground",
+  "replaces": "VPL: Central Library"
  }
 ]
