@@ -94,6 +94,14 @@ Three things a hand-made model missed that a generated building got, now fixed i
 The model's declared `material` is still the authority — only the tint is taken from
 `LANDMARKS`, because whoever authored the model was looking at the building.
 
+The mid-LOD fix took two goes, and the first one was worse than the bug. Putting the model's
+*convex hull* through `emit_mid()` drew Canada Place as a featureless white wall, 567 m long
+and 60 m high, across the whole of Coal Harbour — which is what the city showed the moment the
+camera stepped past `FULL` and the `m/` mesh took over. There is no cheap shape that stands in
+for a landmark: the reason a model exists at all is that no generated form matches it, and that
+is as true at 2 km as at 200 m. The model's own geometry goes into both meshes now, which cost
+10,724 vertices in the mid mesh and 10,538 in the far one across the whole of phase 1.
+
 ---
 
 ## 1. How the bake works today — the three questions
@@ -175,8 +183,8 @@ corner buildings or swallows the next block. Changing the four names moves the t
 ![The downtown tile, 278 buildings](docs/massing/downtown.png)
 
 Both drawn by `tools/massing/draw.py` from the two meshes `build.py` writes, from one
-viewpoint, with no renderer and no baked city — see
-[Screenshots](#screenshots) for the same thing inside the city.
+viewpoint, with no renderer and no baked city. The same thing inside the running city is in
+[Screenshots](#screenshots).
 
 ### The registry
 
@@ -650,10 +658,56 @@ Four things, in order of how much they matter:
 
 ## Screenshots
 
-See §2 for the massing figures (`docs/massing/block.png`, `docs/massing/downtown.png`) and §3
-for the shoreline sheets (`docs/shoreline/*.png`). The in-city screenshots are below.
+Two phase-1 bakes from the same sources, three minutes each, differing only in `BAKE_TIERS`.
+Same four camera poses, same hour (13:00, so the sun is up), interface hidden, labels off.
+Plain city `95b912b95c`, tier city `c013f0e0b7`.
 
-<!--SHOTS-->
+### Downtown from the south-east
+
+![skyline](docs/city/skyline.jpg)
+
+The whole point, in one pair. The city as baked now is a plateau with a few towers on it; read
+as tiers it has a skyline. Canada Place's white sails are on the right of both — those come
+from tonight's cherry-picks, not from the tiers.
+
+### Over the trial block
+
+![the trial block](docs/city/block.jpg)
+
+Burrard and Hornby. The crowns are the thing to look at: the chamfered and stepped tops that
+were flat lids now step, because a tier is only kept when the terrace it leaves survives a 3 m
+erosion. Frame rate 60 against 54 — the only view where it moved at all, and that is 775,769
+triangles against 762,259.
+
+### Coal Harbour from Stanley Park
+
+![Coal Harbour](docs/city/harbour.jpg)
+
+The waterfront towers. Also the clearest look at the over-water footprints from §3: the sheds
+on the piers at bottom right are in that list of 211.
+
+### Burrard and Granville bridges
+
+![the bridges](docs/city/bridge.jpg)
+
+Mostly here to check the bridge commits. Burrard's arch and its galleries are drawn from
+`burrard.obj` with the deck forced to 36 m — without that the bake reads the arch crown off the
+LiDAR and runs the roadway over the top of the steel at 46 m. The buses are on the deck rather
+than in the water.
+
+### What it costs on screen
+
+| View | Triangles now | With tiers | FPS |
+|---|---|---|---|
+| Downtown from the south-east | 824,269 | 833,760 | 60 → 60 |
+| Over the trial block | 762,259 | 775,769 | 58 → 54 |
+| Coal Harbour | 628,071 | 633,430 | 60 → 60 |
+| The bridges | 975,204 | 987,380 | 60 → 60 |
+
+Between 0.9% and 1.8% more triangles on screen, which is much less than the 46% more in the
+`b/` meshes, because what is on screen at these distances is mostly ground, water, trees and
+the mid LOD. Frame rate is unchanged except in the one close view, where it is 54 instead of 58
+on a machine that was also running a dev server and a browser.
 
 ## Decisions I made
 
