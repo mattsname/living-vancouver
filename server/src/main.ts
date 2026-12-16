@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { brotliCompressSync, constants, gunzipSync, gzip, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
-import type { Entity } from '../../shared/model.ts';
+import { CENTER, inBounds, type Entity } from '../../shared/model.ts';
+import { toLat as toLatLocal, toLon as toLonLocal } from '../../shared/geo.ts';
 import { Busy, BodyCache, clientKey, Gate, RateLimiter } from './core/guard.ts';
 import { installLog } from './core/log.ts';
 import { startWatchdog } from './core/watchdog.ts';
@@ -48,6 +49,8 @@ if ((process.env.RECORD ?? '1') !== '0') {
       heartbeatMs: +(process.env.RECORD_HEARTBEAT_MS ?? 600e3),
     }).start();
     console.log(`recording transit to ${process.env.RECORD_DB ?? 'transit-log.db'}, ${process.env.RECORD_RAW_DAYS ?? 7} days of raw rows`);
+    // the delay model reads the roll-up and takes over from its placeholder on its own
+    (await import('./transit/delay-model.ts')).useLog(recorder.log);
   } catch (e) { console.error('transit log disabled:', e); }
 }
 
@@ -183,6 +186,50 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       const s = tripShape(id, process.env.DATA_DIR ?? 'data');
       if (!s) return send(req, res, { error: 'unknown trip' }, 404, 'public, max-age=300');
       return send(req, res, s, 200, 'public, max-age=86400');
+    }
+    case '/api/plan': {
+      const [a, b] = ['from', 'to'].map((k) => (q.get(k) ?? '').split(',').map(Number));
+      if (a.length !== 2 || b.length !== 2 || [...a, ...b].some((v) => !Number.isFinite(v))) return send(req, res, { error: 'from and to must be lat,lon' }, 400);
+      if (!inBounds(a[0], a[1], 0.08) || !inBounds(b[0], b[1], 0.08)) return send(req, res, { error: 'outside the city' }, 400);
+      const at = Math.min(Math.max(num(q.get('at'), Date.now()), Date.now() - 6 * 3600e3), Date.now() + 7 * 86400e3);
+      const key = `pl:${a.map((v) => v.toFixed(4))}>${b.map((v) => v.toFixed(4))}@${Math.floor(at / 60e3)}`;
+      return send(req, res, await cached(key, 45e3, async () => heavy.run(async () => {
+        const { plan } = await import('./transit/plan.ts');
+        const { chance } = await import('./transit/delay-model.ts');
+        const t0 = performance.now();
+        const j = plan(a[0], a[1], b[0], b[1], at, process.env.DATA_DIR ?? 'data');
+        if (!j) return { error: 'no journey found', ms: Math.round(performance.now() - t0) };
+        return { ...j, chance: chance(j.legs, j.arrive), ms: Math.round(performance.now() - t0) };
+      })), 200, 'public, max-age=30');
+    }
+    case '/api/disruption': {
+      // no id: the list a visitor chooses from. With one: the model's answer, all simulated.
+      const { CLOSURES, simulate } = await import('./transit/disruption.ts');
+      const id = q.get('id') ?? '';
+      if (!id) return send(req, res, CLOSURES, 200, 'public, max-age=600');
+      if (!/^[\w-]{1,32}$/.test(id)) return send(req, res, { error: 'bad closure' }, 400);
+      const hour = Math.min(23, Math.max(0, Math.round(num(q.get('hour'), new Date().getHours()))));
+      const c = CLOSURES.find((x) => x.id === id);
+      if (!c) return send(req, res, { error: 'unknown closure' }, 404);
+      // The bike and scooter supply near the closure is the one measured input to the model.
+      // Sampled at every vertex of the closed segment, not just its middle, because the middle
+      // of the Lions Gate is open water and a closure is only as cut off as its ends.
+      const near = { docks: 0, bikes: 0, loose: 0 };
+      const counted = new Set<string>();
+      for (const [x, z] of c.line) for (const e of store.entityIndex.near(toLatLocal(z), toLonLocal(x), 1800)) {
+        const v = e.v as Entity;
+        if (v.kind !== 'bikeshare' || counted.has(v.id)) continue;
+        counted.add(v.id);
+        if (v.props.capacity != null) { near.docks++; near.bikes += Number(v.props.bikes) || 0; } else near.loose++;
+      }
+      return send(req, res, await cached(`sim:${id}:${hour}:${Math.floor(Date.now() / 120e3)}`, 120e3, async () =>
+        heavy.run(async () => simulate(id, hour, near, process.env.DATA_DIR ?? 'data') ?? { error: 'the timetable is not baked' })), 200, 'public, max-age=60');
+    }
+    case '/api/disruption/measure': {
+      const { measure } = await import('./transit/disruption.ts');
+      const hours = Math.min(72, Math.max(1, Math.round(num(q.get('hours'), 6))));
+      const to = Date.now(), from = to - hours * 3600e3;
+      return send(req, res, await cached(`meas:${hours}:${Math.floor(to / 300e3)}`, 300e3, async () => measure(recorder?.log ?? null, from, to)), 200, 'public, max-age=120');
     }
     case '/api/ferry': {
       // the line a BC Ferries ship follows and when the next one leaves. The timetable moves,
