@@ -281,7 +281,11 @@ def superstructure(mesh, p, z, zg, kind, w):
 # OSM tags bridge:structure on every crossing here that has one, but two need help: it calls
 # the Alex Fraser a suspension bridge, which it is not, and leaves the Second Narrows rail
 # bridge untagged. Keyed on a name fragment, lowercase.
-STRUCTURE_FIX = [('alex fraser', 'cable-stayed'), ('second narrows rail', 'truss')]
+STRUCTURE_FIX = [('alex fraser', 'cable-stayed'), ('second narrows rail', 'truss'),
+                 # The Pattullo's replacement opened as the stal̕əw̓asəm (Riverview) Bridge and
+                 # OSM carries the new name with no bridge:structure on it at all. It is a
+                 # cable-stayed crossing; without this it draws as a bare deck over the Fraser.
+                 ('riverview', 'cable-stayed'), ('stal̕əw̓asəm', 'cable-stayed')]
 # Ways that run alongside a crossing and share its tagging rather than being it.
 BRIDGE_ALIAS = ('bike route', 'bike path', 'multi-use path', 'sidewalk', 'greenway', 'connector')
 # A pedestrian suspension footbridge is a different object to a suspension bridge: Capilano is
@@ -352,7 +356,17 @@ for tag, idxs, arr in (('r', BR, ROADS), ('t', BRR, RAILS)):
 for (nm, kind), parts in _by_name.items():
     wmax = max(w for _, _, w in parts)
     if wmax < BRIDGE_MIN_WIDTH: continue
-    use = [(i, t) for i, t, w in parts if w >= wmax - 0.1]
+    # The reference is the width of the LONGEST piece, not the widest piece.
+    #
+    # "Keep the widest" was picking a 99 m ramp stub at a junction, 20.7 m across because six
+    # lanes fan out there, and throwing away the 2,018 m deck beside it at 13.3 m -- because the
+    # stub carries the bridge's name too. What was left was 99 m of road, which thins to fewer
+    # than the eight samples a span needs, so Golden Ears got no towers at all and said nothing.
+    # The deck is the long thing. Width still does the job it was added for: the bike route
+    # slung beside a crossing is 2.4 m against 13.3 and is nowhere near the reference.
+    wref = max(parts, key=lambda q: PROF[(q[1], q[0])][0][-1])[2]
+    tol = max(2.0, wref * 0.25)
+    use = [(i, t) for i, t, w in parts if abs(w - wref) <= tol]
     pts = []
     for i, t in use:
         s_, p_, z_ = PROF[(t, i)]
