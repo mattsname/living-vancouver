@@ -7,6 +7,19 @@ cd "$(dirname "$0")/.."; H=$1; P=${2:-tunnel}; D=${DIR:-/opt/living-vancouver}; 
 [ -z "$(git status --porcelain)" ] || echo "note: uncommitted changes are not deployed"
 git archive HEAD | ssh "$H" "mkdir -p $D && tar -xf - -C $D"
 for f in .env .env.tunnel; do [ ! -f "$f" ] || scp -q "$f" "$H:$D/$f"; done; ssh "$H" "cd $D && chmod 600 .env .env.tunnel 2>/dev/null || true"
+# The baked files the server reads out of data/: per-trip route geometry, the packed timetable,
+# the ferry schedule, the rail schedule. They are build output, so they are gitignored, so
+# `git archive` above does not carry them -- and without them a selected bus has no route to
+# draw and the journey planner answers "no journey found" in two milliseconds because it has
+# nothing to search. That is exactly how the first deploy of them went out.
+#
+# A named list, never a wildcard. data/ is also where living.db and transit-log.db accumulate on
+# the server, and those are the record this deployment exists to collect. Copying ours over them
+# would destroy months of history to save typing four filenames.
+ssh "$H" "mkdir -p $D/data"
+for f in trip-shapes.json.gz timetable.bin.gz bc-ferries.json rail-schedule.json; do
+  [ ! -f "data/$f" ] || { echo "sending data/$f"; rsync -q "data/$f" "$H:$D/data/$f"; }
+done
 if ! ssh "$H" "cd $D && [ -f web/public/city/meta.json ] && grep -q '\"v\":\"$(echo "$CITY_FILE" | sed 's/.*-\([0-9a-f]*\)\.tar.*/\1/')\"' web/public/city/meta.json"; then
   echo "sending the city ($CITY_FILE)"; ssh "$H" "mkdir -p $D/release"; rsync -P "release/$CITY_FILE" "$H:$D/release/"; ssh "$H" "cd $D && sh tools/get-city.sh release/$CITY_FILE && rm -f release/$CITY_FILE"
 fi
