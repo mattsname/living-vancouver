@@ -4,7 +4,10 @@ LAT0, LON0 = 49.2827, -123.1207
 _p = math.radians(LAT0)
 M_LAT = 111132.954 - 559.822 * math.cos(2 * _p) + 1.175 * math.cos(4 * _p)
 M_LON = 111412.84 * math.cos(_p) - 93.5 * math.cos(3 * _p) + 0.118 * math.cos(5 * _p)
-S, W, N, E = 48.99, -123.30, 49.45, -122.55
+# The frame. Widened south and west on 17 December to reach Swartz Bay, the southern Gulf
+# Islands and Langdale, so the ferries arrive somewhere instead of sailing off the edge.
+# Keep in step with BOUNDS in shared/model.ts, which is the same numbers for the live feeds.
+S, W, N, E = 48.60, -123.55, 49.45, -122.55
 TILE = 1000
 # How much of the frame to bake. The frame itself never changes, so widening the area
 # only adds tiles: baked tiles, saved views and the height grid all stay valid.
@@ -31,8 +34,36 @@ AREA_BOXES = {'phase1': (49.265, -123.17, 49.318, -123.09),   # downtown, the We
               # the Fraser from the mouth to South Surrey: Tilbury, Annacis Island, the New
               # Westminster quay, Fraser Surrey Docks, the Pattullo and Alex Fraser crossings.
               'fraser': (49.10, -123.22, 49.24, -122.72),
-              'all': (S, W, N, E)}
+              # the Saanich Peninsula: Swartz Bay, where the Victoria ferry lands, and Sidney.
+              'saanich': (48.60, -123.52, 48.78, -123.28),
+              # the southern Gulf Islands -- Salt Spring, Galiano, Mayne, Pender, Saturna --
+              # and the water between them, which is where the Tsawwassen sailings run.
+              'gulf': (48.72, -123.55, 49.05, -123.12),
+              # Howe Sound and the Sunshine Coast landing: Langdale, Gibsons, Bowen.
+              'sunshine': (49.33, -123.55, 49.45, -123.28),
+              # The whole rectangle. Almost never what you want: with the islands in the frame
+              # it is 7,030 tiles against the 4,545 of 'all', and the difference is open Strait.
+              'rect': (S, W, N, E)}
+# Every box has to stay inside S/W/N/E. A box that pokes out does not fail -- the height grid
+# is only built across the frame, and bake.py clamps a lookup to its edge, so a tile outside
+# gets the frame edge's height smeared over it with no ground data behind it, and nothing says
+# so. The gulf and sunshine boxes were drawn at a -123.58 west edge, kept it when the frame
+# came in to -123.55, and cost 2.2 km of Salt Spring's west shoulder to pull back in.
 AREA_BOXES['port'] = [AREA_BOXES[k] for k in ('city', 'inlet', 'delta', 'fraser')]
+AREA_BOXES['islands'] = [AREA_BOXES[k] for k in ('saanich', 'gulf', 'sunshine')]
+# What 'all' meant before the islands: the old frame, entire. Kept as a box rather than as the
+# port's arms, because the city baked from it has the North Shore and Coquitlam mountain in it
+# and dropping back to the arms would take them away again.
+AREA_BOXES['mainland'] = (48.99, -123.30, 49.45, -122.55)
+# 'all' stays the name for "everything we bake", so the command does not change. It is now the
+# old frame plus the island corridors -- not the rectangle, which is mostly open Strait. The
+# sea draws in the gaps between the corridors; checked before this was written, by baking a
+# city of 35 tiles and flying out over the water that was never baked.
+AREA_BOXES['all'] = [AREA_BOXES['mainland']] + AREA_BOXES['islands']
+for _a, _v in AREA_BOXES.items():
+    for _b in (_v if isinstance(_v, list) else [_v]):
+        assert S <= _b[0] and W <= _b[1] and _b[2] <= N and _b[3] <= E, \
+            f'area {_a} box {_b} is outside the frame {(S, W, N, E)}; see the note above'
 def area_boxes(name):
     """Every box in an area, as a list of (south, west, north, east)."""
     v = AREA_BOXES[name if name in AREA_BOXES else 'all']

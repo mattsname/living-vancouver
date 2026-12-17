@@ -57,3 +57,13 @@ The real fix is `fork` instead of `spawn`, which would share the parent's 2 GB o
 rasters copy-on-write and remove the two-minute per-worker re-import as well. It is not a small
 change to make unsupervised: `fork` with threads is a known source of deadlocks and rasterio
 may use them.
+
+**The widened frame made this worse** (17 December). `hag2.npy` and `chm2.npy` are 3.27 GB each
+now and are `mmap_mode='r'`, so they cost page cache rather than resident memory and are shared
+between workers — that part is fine, and `phase1` baked clean on the new frame in 238 s. But
+`dtm10f.npy` is loaded whole, per worker, and the frame took it from ~112 MB to 281 MB; the
+height grid went from 11.9 to 28.8 MB the same way. Across seven processes that is ~2.2 GB of
+fixed cost against the old ~0.9 GB, on top of mmapping 6.5 GB of raster over the whole frame
+instead of one corner of it. `BAKE_JOBS=6` measured 7.8 GB before, so budget ~9 GB now, and
+drop to `BAKE_JOBS=4` if the full bake starts getting killed — the resume sidecars make that
+cheap, which is the point of having them.
