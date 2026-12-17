@@ -22,9 +22,13 @@
  *  Undo in the panel for the last confirmation of this session.
  */
 import type { Engine } from '../engine/engine.ts';
+import { toLat, toLon } from '../../../shared/geo.ts';
 import { h, svg } from './dom.ts';
 
 type Found = { key: string; name: string; x: number; z: number; box: [number, number, number, number]; base: number; top: number };
+/** A painted area. The ring is lon/lat, not local metres: metres are relative to CENTER, and a
+ *  ring stored that way would quietly move if the frame ever did. */
+type Zone = { id: string; name: string; mode: 'generated' | 'all'; poly: [number, number][] };
 
 /** Localhost only. A query flag cannot turn this on anywhere else. */
 export function enabled(): boolean {
@@ -46,6 +50,13 @@ export class EditMode {
   private found: Found[] = [];
   private removals: string[] = [];
   private lastAdded: string[] = [];
+  /** 'buildings' names one real building each. 'area' paints ground and says build nothing here.
+   *  The second is what a shoreline wants: the mess along a berth is a ship that was moored when
+   *  the aircraft flew, read off the LiDAR surface, and it has no name to remove. */
+  private target: 'buildings' | 'area' = 'buildings';
+  private zoneMode: 'generated' | 'all' = 'generated';
+  private zones: Zone[] = [];
+  private lastZone: string | null = null;
   private el = h('section', { class: 'editbox', hidden: true, 'aria-label': 'Edit mode' });
   private cv = h('canvas', { class: 'editcv' }) as HTMLCanvasElement;
   private note = h('div', { class: 'editnote' });
@@ -56,6 +67,10 @@ export class EditMode {
     this.cv.hidden = true;
     this.el.append(
       h('header', {}, svg(PEN), h('strong', {}, 'Edit mode'), h('span', { class: 'dev' }, 'localhost only')),
+      h('div', { class: 'editrow' },
+        h('button', { class: 'tb', onclick: () => this.setTarget('buildings') }, 'Buildings'),
+        h('button', { class: 'tb', onclick: () => this.setTarget('area') }, 'Area'),
+        h('button', { class: 'tb', onclick: () => this.setMode(this.zoneMode === 'all' ? 'generated' : 'all') }, 'Scope')),
       h('div', { class: 'editrow' },
         h('button', { class: 'tb', onclick: () => this.setShape('circle') }, 'Circle'),
         h('button', { class: 'tb', onclick: () => this.setShape('lasso') }, 'Lasso'),
@@ -101,6 +116,8 @@ export class EditMode {
         if (!r.ok) continue;
         const j = await r.json();
         this.removals = (Array.isArray(j) ? j : j.buildings ?? []).map(String);
+        this.zones = Array.isArray(j) ? [] : (j.zones ?? []);
+        this.render();
         return;
       } catch { /* try the next */ }
     }
@@ -117,6 +134,21 @@ export class EditMode {
   }
 
   private setShape(s: 'lasso' | 'circle') { this.shape = s; this.clear(); }
+
+  private setTarget(t: 'buildings' | 'area') {
+    this.target = t; this.clear();
+    this.toast(t === 'area'
+      ? 'Area mode. Draw over the mess; each area is kept and listed. Scope says what it takes.'
+      : 'Building mode. Draw over buildings to remove them one by one.');
+  }
+
+  private setMode(m: 'generated' | 'all') {
+    this.zoneMode = m;
+    this.toast(m === 'all'
+      ? 'Scope: everything. New areas take real buildings too.'
+      : 'Scope: invented shapes only. Real buildings inside an area stay.');
+    this.render();
+  }
 
   private size() {
     const d = devicePixelRatio || 1;
@@ -167,6 +199,10 @@ export class EditMode {
   private up() {
     if (!this.drawing) return;
     this.drawing = false;
+    // In area mode the building query is not asked at all. It is the expensive part, and the
+    // buildings it would light up in red are precisely the ones a 'generated' area leaves
+    // standing -- so running it would be slow and would say the wrong thing.
+    if (this.target === 'area') { this.render(); return; }
     const hit = this.hits();
     if (this.how === 'add') {
       const have = new Set(this.found.map(EditMode.id));
@@ -230,10 +266,27 @@ export class EditMode {
       g.fillStyle = 'rgba(220,70,60,.12)'; g.fill();
       g.strokeStyle = 'rgba(240,120,100,.95)'; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
     }
-    this.note.textContent = this.found.length
-      ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected — shift+drag adds more · ${this.removals.length} already in removals.json`
-      : `Drag to draw a ${this.shape}; shift+drag adds another. Right-drag turns the city, `
-        + `shift+E leaves. ${this.removals.length} already in removals.json.`;
+    this.note.textContent = this.target === 'area'
+      ? `Area mode, scope ${this.zoneMode === 'all' ? 'everything' : 'invented shapes only'}. `
+        + `Draw over the mess and press Hide and save; each area is kept and listed below. `
+        + `${this.zones.length} area${this.zones.length === 1 ? '' : 's'} saved.`
+      : this.found.length
+        ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected — shift+drag adds more · ${this.removals.length} already in removals.json`
+        : `Drag to draw a ${this.shape}; shift+drag adds another. Right-drag turns the city, `
+          + `shift+E leaves. ${this.removals.length} already in removals.json.`;
+    if (this.target === 'area') {
+      // No red preview here, and that is deliberate. The browser cannot know which shapes the
+      // bake invents -- that happens in Python, from the LiDAR surface -- so highlighting the
+      // real buildings inside the ring would show exactly the things a 'generated' area leaves
+      // standing. Better to show the ring and say what it does than to show a confident lie.
+      this.list.replaceChildren(...this.zones.map((z) =>
+        h('li', {}, h('b', {}, z.name),
+          h('span', {},
+            h('span', {}, z.mode === 'all' ? 'everything · ' : 'invented · '),
+            h('button', { class: 'del', title: 'remove this area', onclick: () => void this.dropZone(z.id) }, '✕')))));
+      if (!this.zones.length) this.list.replaceChildren(h('li', {}, h('span', {}, 'no areas yet')));
+      return;
+    }
     this.list.replaceChildren(...this.found.slice(0, 14).map((f) =>
       h('li', { class: f.key ? '' : 'nokey' }, h('b', {}, f.name || '(unnamed)'),
         h('span', {}, f.key ? `${f.key} · ${Math.round(f.top - f.base)} m` : 'no key — a hand-made model, or a tile baked before keys'))));
@@ -241,6 +294,7 @@ export class EditMode {
   }
 
   private async confirm() {
+    if (this.target === 'area') return this.confirmArea();
     const keys = [...new Set(this.found.map((f) => f.key).filter(Boolean))];
     if (!keys.length) { this.toast('Nothing selected that has a key.'); return; }
     const added = keys.filter((k) => !this.removals.includes(k));
@@ -249,11 +303,46 @@ export class EditMode {
     const ok = await this.save();
     this.toast(ok
       ? `${added.length} added to removals.json (${this.removals.length} total). Bake to apply.`
-      : `${added.length} added in this session. No dev writer running — use Download, or start tools/dev/removals.mjs.`);
+      : `${added.length} added in this session. ${this.whyBlocked()}`);
+    this.render();
+  }
+
+  /** Keep the drawn shape as an area. The ring is cast onto the ground the same way the
+   *  building query casts it, so what is saved is the ground the person drew over, not a
+   *  shape on glass that means something different from a different camera. */
+  private async confirmArea() {
+    const ring: [number, number][] = [];
+    for (const [sx, sy] of this.polygon()) {
+      const g = this.en.city.ground(this.en.rig.ray(sx, sy));
+      if (g) ring.push([toLon(g.x), toLat(g.z)]);
+    }
+    if (ring.length < 3) { this.toast('Draw an area over the ground first.'); return; }
+    const id = `z${Date.now().toString(36)}`;
+    const z: Zone = { id, name: `area ${this.zones.length + 1}`, mode: this.zoneMode, poly: ring };
+    this.zones = [...this.zones, z];
+    this.lastZone = id;
+    const ok = await this.save();
+    this.toast(ok
+      ? `Area kept (${this.zones.length} total, scope: ${z.mode === 'all' ? 'everything' : 'invented shapes'}). Draw the next one. Bake to apply.`
+      : `Area kept in this session only. ${this.whyBlocked()}`);
+    this.pts = []; this.found = []; this.en.city.setHidden([]);
+    this.render();
+  }
+
+  /** Take one area back out by name, from the list. */
+  private async dropZone(id: string) {
+    this.zones = this.zones.filter((z) => z.id !== id);
+    if (this.lastZone === id) this.lastZone = null;
+    await this.save();
+    this.toast(`Area removed. ${this.zones.length} left.`);
     this.render();
   }
 
   private async undo() {
+    if (this.target === 'area') {
+      if (!this.lastZone) { this.toast('No area drawn in this session to undo.'); return; }
+      return this.dropZone(this.lastZone);
+    }
     if (!this.lastAdded.length) { this.toast('Nothing to undo in this session.'); return; }
     this.removals = this.removals.filter((k) => !this.lastAdded.includes(k));
     const n = this.lastAdded.length; this.lastAdded = [];
@@ -262,7 +351,24 @@ export class EditMode {
     this.render();
   }
 
-  /** Hand the file to the dev writer, if one is listening. Returns false when none is. */
+  /** Hand the file to the dev writer, if one is listening. Returns false when none is.
+   *
+   *  A failure here has two quite different causes and they used to produce the same sentence.
+   *  The writer lives on another port, so reaching it is a cross-origin fetch, and
+   *  server/src/main.ts sends `connect-src 'self'` -- which means the writer can NEVER be
+   *  reached from a page that server rendered, however healthy the writer is. Vite sends no
+   *  such header, which is why enabled() treats 5173 as the real editing port.
+   *
+   *  Saying "no dev writer running" in that case is a lie that costs an hour: the writer is
+   *  running, you are simply on the wrong port. whyBlocked() tells the two apart. */
+  private whyBlocked(): string {
+    return location.port === '5173'
+      ? 'No dev writer running — start it with: node tools/dev/removals.mjs'
+      : `This page is served by the city server, whose security policy forbids talking to the `
+        + `writer. Editing lives on the dev server: run \`npm run dev\` and open localhost:5173. `
+        + `Download still works from here.`;
+  }
+
   private async save(): Promise<boolean> {
     try {
       const r = await fetch(WRITER, {
@@ -282,8 +388,9 @@ export class EditMode {
         + 'dev edit mode (web/src/ui/edit.ts, shift+E on localhost) through '
         + 'tools/dev/removals.mjs, and read by tools/bake/bake.py. To restore a building, take '
         + 'its key out of this list and bake again. tools/massing/shoreline.py lists '
-        + 'candidates; it never writes here.',
+        + 'candidates; it never writes here. An entry in `zones` is a painted area instead: the bake builds nothing inside it. mode "generated" takes only the shapes the bake invents from the LiDAR surface -- a ship moored at a berth, rubbish under a deck -- and leaves real buildings standing; mode "all" takes those too. Rings are lon/lat.',
       buildings: this.removals,
+      zones: this.zones,
     };
   }
 

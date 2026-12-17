@@ -53,7 +53,7 @@ const server = createServer(async (req, res) => {
   // The edit mode asks for the running total on open. The dev server's publicDir is
   // web/static, so /removals.json is not served there and the file has to come from here.
   if (req.method === 'GET' && req.url === '/removals') {
-    let doc = { buildings: [] };
+    let doc = { buildings: [], zones: [] };
     try { doc = JSON.parse(await readFile(FILE, 'utf8')); } catch { /* no file yet */ }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(doc));
     return;
@@ -70,9 +70,28 @@ const server = createServer(async (req, res) => {
   if (keys.length !== (doc.buildings ?? []).length) {
     res.writeHead(400).end('keys must be hex'); return;
   }
+  // Painted areas. Stored as lon/lat rings so they survive a change of frame -- a ring in local
+  // metres would silently move if CENTER ever did. Validated here rather than trusted, because
+  // this writes a file the bake then obeys: a ring outside the world, or one with two points in
+  // it, would be a polygon the bake cannot use and would only fail hours later.
+  const zones = [];
+  for (const z of doc.zones ?? []) {
+    const poly = (z.poly ?? []).map((p) => [Number(p[0]), Number(p[1])]);
+    if (poly.length < 3 || poly.length > 2000) { res.writeHead(400).end('a zone needs 3 to 2000 points'); return; }
+    if (poly.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
+      res.writeHead(400).end('zone points must be lon,lat'); return;
+    }
+    zones.push({
+      id: String(z.id ?? '').slice(0, 40) || `zone-${zones.length + 1}`,
+      name: String(z.name ?? '').slice(0, 80) || 'unnamed area',
+      mode: z.mode === 'all' ? 'all' : 'generated',
+      poly: poly.map(([lon, lat]) => [+lon.toFixed(6), +lat.toFixed(6)]),
+    });
+  }
   const out = {
     note: doc.note ?? 'Buildings the bake leaves out, by Overture id prefix.',
     buildings: keys.sort(),
+    zones,
   };
   try {
     if (existsSync(FILE)) await copyFile(FILE, FILE + '.bak');
@@ -80,13 +99,14 @@ const server = createServer(async (req, res) => {
   } catch (e) {
     res.writeHead(500).end(String(e)); return;
   }
-  console.log(`${new Date().toISOString()}  wrote ${keys.length} building${keys.length === 1 ? '' : 's'} to removals.json`);
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, n: keys.length }));
+  console.log(`${new Date().toISOString()}  wrote ${keys.length} building${keys.length === 1 ? '' : 's'} and ${zones.length} area${zones.length === 1 ? '' : 's'} to removals.json`);
+  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, n: keys.length, zones: zones.length }));
 });
 
 server.listen(PORT, HOST, async () => {
   let n = 0;
-  try { n = (JSON.parse(await readFile(FILE, 'utf8')).buildings ?? []).length; } catch { /* no file yet */ }
-  console.log(`removals writer on http://${HOST}:${PORT}  ->  ${FILE} (${n} listed)`);
+  let z = 0;
+  try { const d = JSON.parse(await readFile(FILE, 'utf8')); n = (d.buildings ?? []).length; z = (d.zones ?? []).length; } catch { /* no file yet */ }
+  console.log(`removals writer on http://${HOST}:${PORT}  ->  ${FILE} (${n} building${n === 1 ? '' : 's'}, ${z} area${z === 1 ? '' : 's'})`);
   console.log('open the city on localhost and press shift+E');
 });

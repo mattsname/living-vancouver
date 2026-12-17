@@ -813,9 +813,50 @@ if os.path.exists(_RM):
     try:
         _r = json.load(open(_RM))
         REMOVED = {str(k).lower() for k in (_r.get('buildings', []) if isinstance(_r, dict) else _r)}
+        _ZN = _r.get('zones', []) if isinstance(_r, dict) else []
     except Exception as _e:
-        log(f'removals.json unreadable, removing nothing: {_e}')
+        log(f'removals.json unreadable, removing nothing: {_e}'); _ZN = []
+else: _ZN = []
 if REMOVED: log('removals', len(REMOVED), 'buildings from removals.json')
+# Painted areas: "build nothing here". A key removes one named building, which is the right tool
+# for a tower and the wrong one for a shoreline -- the mess along a berth is a ship that was tied
+# up when the aircraft flew, read off the LiDAR surface by the structure pass, and it has no
+# name to remove. An area has no such requirement: it removes whatever the bake would invent
+# inside it.
+#
+#   mode 'generated' (the default) takes only the invented shapes, so a real warehouse on the
+#     same pier survives. This is what shoreline clean-up wants.
+#   mode 'all' also takes Overture's buildings. Blunter, and occasionally what you mean.
+#
+# Stored in removals.json as lon/lat rings, because that is what survives a change of frame.
+ZONES = {'generated': [], 'all': []}
+for _z in _ZN if isinstance(_ZN, list) else []:
+    try:
+        _ring = [(float(a), float(b)) for a, b in _z.get('poly', [])]
+        if len(_ring) < 3: continue
+        _p = to_local(Polygon(_ring))
+        if not _p.is_valid: _p = _p.buffer(0)
+        if _p.is_empty: continue
+        ZONES['all' if _z.get('mode') == 'all' else 'generated'].append((_z.get('name') or _z.get('id') or '?', _p))
+    except Exception as _e:
+        log(f'  zone skipped, unreadable: {str(_e)[:80]}')
+_ZTREE = {k: (STRtree([p for _, p in v]) if v else None) for k, v in ZONES.items()}
+def in_zone(geom, kind):
+    """Is this shape inside a painted area?
+
+    kind='generated' is asked by the structure pass, and an 'all' area catches those too --
+    "remove everything here" has to include the invented shapes or it does not mean what it says.
+    kind='real' is asked for an Overture footprint, and only an 'all' area takes one of those.
+    """
+    pt = geom.representative_point()
+    for k in (('generated', 'all') if kind == 'generated' else ('all',)):
+        t = _ZTREE[k]
+        if t is None: continue
+        for j in t.query(pt):
+            if ZONES[k][j][1].contains(pt): return True
+    return False
+if any(ZONES.values()):
+    log('zones', len(ZONES['generated']), "'generated' +", len(ZONES['all']), "'all' from removals.json")
 # Read a roof as a stack of tiers instead of as one height. On by default since the 16 December
 # integration; BAKE_TIERS=0 goes back to one prism per footprint.
 #
@@ -940,6 +981,8 @@ def building_tile(tx, ty):
             if BAREA[k] < 12: continue
             bk = bkey(oid)
             if bk and bk in REMOVED: continue
+            # only an 'all' area takes a real footprint; a 'generated' one leaves it standing
+            if ZONES['all'] and in_zone(g, 'real'): continue
             # a hand-made model of this building stands in for its footprint, so do not also
             # extrude the footprint: a box would sit inside the model
             if name and name in MODEL_REPLACES: continue
@@ -1094,6 +1137,9 @@ def building_tile(tx, ty):
                     continue
                 p = p.simplify(1.5)
                 if p.geom_type != 'Polygon' or not p.is_valid or p.area < STRUCT_MIN_AREA:
+                    continue
+                # a painted area: the ship at the berth, the rubbish under the deck
+                if in_zone(p, 'generated'):
                     continue
                 cc = shapely.get_coordinates(p)
                 z0 = float(height(cc[:, 0], cc[:, 1]).min())
@@ -1286,7 +1332,8 @@ def _stamp():
         try: st = os.stat(p); src.append([os.path.basename(p), st.st_size, int(st.st_mtime)])
         except OSError: src.append([os.path.basename(p), None, None])
     return {'area': ONLY, 'frame': [S, W, N, E], 'tiers': TIERS, 'colour': COLOUR,
-            'removals': sorted(REMOVED), 'src': src}
+            'removals': sorted(REMOVED),
+            'zones': [[k, n, round(g.area)] for k in ZONES for n, g in ZONES[k]], 'src': src}
 def _side(job): return f'{RESUME}/{job[0]}_{job[1]}_{job[2]}.pkl.gz'
 def run(job):
     k, tx, ty = job
