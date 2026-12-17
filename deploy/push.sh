@@ -16,12 +16,26 @@ for f in .env .env.tunnel; do [ ! -f "$f" ] || scp -q "$f" "$H:$D/$f"; done; ssh
 # A named list, never a wildcard. data/ is also where living.db and transit-log.db accumulate on
 # the server, and those are the record this deployment exists to collect. Copying ours over them
 # would destroy months of history to save typing four filenames.
-ssh "$H" "mkdir -p $D/data"
+#
+# They are staged on the host here and copied INTO the container further down, after it is up.
+# compose.yaml mounts data/ as `data:/app/data` -- a Docker named volume, not a bind mount of
+# this directory -- so a file placed beside the compose file is somewhere the app cannot see.
+# The first version of this did exactly that and looked like it had worked.
+ssh "$H" "mkdir -p $D/stage"
+STAGED=''
 for f in trip-shapes.json.gz timetable.bin.gz bc-ferries.json rail-schedule.json; do
-  [ ! -f "data/$f" ] || { echo "sending data/$f"; rsync -q "data/$f" "$H:$D/data/$f"; }
+  [ ! -f "data/$f" ] || { echo "sending data/$f"; rsync -q "data/$f" "$H:$D/stage/$f"; STAGED="$STAGED $f"; }
 done
 if ! ssh "$H" "cd $D && [ -f web/public/city/meta.json ] && grep -q '\"v\":\"$(echo "$CITY_FILE" | sed 's/.*-\([0-9a-f]*\)\.tar.*/\1/')\"' web/public/city/meta.json"; then
   echo "sending the city ($CITY_FILE)"; ssh "$H" "mkdir -p $D/release"; rsync -P "release/$CITY_FILE" "$H:$D/release/"; ssh "$H" "cd $D && sh tools/get-city.sh release/$CITY_FILE && rm -f release/$CITY_FILE"
 fi
 ssh "$H" "cd $D && docker compose $PROFILE up -d --build --remove-orphans && docker image prune -f >/dev/null"
+# Into the volume, through the container, now that there is a container to copy into. Then a
+# restart, because the server reads these once and keeps them: shapes.ts and timetable.ts both
+# load on first use and cache the result, so a file that lands after the first request is a file
+# nobody asks for again.
+if [ -n "$STAGED" ]; then
+  echo "installing$STAGED into the data volume"
+  ssh "$H" "cd $D && for f in$STAGED; do docker compose cp stage/\$f app:/app/data/\$f; done && rm -rf stage && docker compose restart app"
+fi
 echo "waiting for health"; ssh "$H" "cd $D && for i in \$(seq 1 24); do s=\$(docker inspect -f '{{.State.Health.Status}}' \$(docker compose ps -q app)); [ \"\$s\" = healthy ] && break; sleep 5; done; curl -fsS localhost:8787/api/health && echo"
