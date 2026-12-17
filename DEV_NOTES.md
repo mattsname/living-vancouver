@@ -37,6 +37,36 @@ hits and filtering `this.found` by it. It looks right, which is the point of wri
 start by checking what `hits()` actually returns for the subtract shape, not by rereading the
 filter.
 
+## The islands have no LiDAR, and will not look like the mainland
+
+**Measured** (17 December, before the first island bake). HRDEM stops before the Saanich
+Peninsula and the Gulf Islands. The `no data (water or outside coverage)` lines over those
+tiles in the fetch log are literal — NRCan does not cover them.
+
+| corridor | DTM from HRDEM | LiDAR surface | canopy | Overture buildings, with a height |
+|---|---|---|---|---|
+| `saanich` | **0.0%** | **0.0%** | 0.0% | 14,174, 82.8% |
+| `gulf` | **1.0%** | 0.6% | 0.0% | 12,684, 79.9% |
+| `sunshine` | 64.6% | 31.0% | 0.0% | 8,382, 42.3% |
+| `mainland` | 81.3% | 68.7% | 6.4% | — |
+| `phase1` | 94.9% | 82.9% | 76.5% | 7,402, 52.5% |
+
+So what the islands get is: **ground from the Terrarium backfill** — zoom 13, about 19 m/px at
+this latitude, against the mainland's 1 m, but real relief and not flat (saanich median 55 m and
+max 708 m over land, Swartz Bay 0.0 m at the berth with 49.9 m within a kilometre, Langdale
+18.6 m with 90 m behind it) — and **buildings from Overture's declared heights**, which are
+better covered there than downtown is, because downtown leans on the measured surface instead.
+
+What they do not get: trees, measured roof heights, and the roof tiers and colour, all of which
+read the LiDAR surface and have nothing to read. Expect Salt Spring to be a green hill with
+correctly-sized boxes on it, and expect the seam where `sunshine` crosses into HRDEM at 31% to
+be the visible one.
+
+This is good enough for what the widening was for — the ferries arrive somewhere, and the
+somewhere has hills and houses. The fix, if it ever matters, is LidarBC: the province publishes
+open LiDAR over much of the Gulf Islands that HRDEM does not carry. That is a new fetcher and
+hours of downloading, not a tweak, so it has not been attempted.
+
 ## The tier clustering is density-dependent
 
 `GAP = 6 m` on sorted roof heights finds more structure in sparse data than in dense. Measured
