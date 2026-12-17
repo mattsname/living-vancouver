@@ -98,7 +98,8 @@
   "kind": "structure",
   "material": "deckside",
   "z": "sea",
-  "replaces": "Ironworkers Memorial Second Narrows Crossing"
+  "replaces": "Ironworkers Memorial Second Narrows Crossing",
+  "deck_z": 54.0
  },
  {
   "file": "lions-gate.obj",
@@ -108,7 +109,8 @@
   "kind": "structure",
   "material": "deckside",
   "z": "sea",
-  "replaces": "Lions Gate Bridge"
+  "replaces": "Lions Gate Bridge",
+  "deck_z": 63.1
  },
  {
   "file": "marine-building.obj",
