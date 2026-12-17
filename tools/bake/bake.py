@@ -281,7 +281,11 @@ def superstructure(mesh, p, z, zg, kind, w):
 # OSM tags bridge:structure on every crossing here that has one, but two need help: it calls
 # the Alex Fraser a suspension bridge, which it is not, and leaves the Second Narrows rail
 # bridge untagged. Keyed on a name fragment, lowercase.
-STRUCTURE_FIX = [('alex fraser', 'cable-stayed'), ('second narrows rail', 'truss'),
+# 'second narrows rail' matched nothing: OSM names that crossing "North Shore Industrial
+# Line" and tags it bridge:structure=beam. The rule read as though it were doing something
+# and was not. Keyed on the real name now -- second-narrows-rail.obj replaces that way, so
+# the generated truss stays suppressed, but the rule is at least true.
+STRUCTURE_FIX = [('alex fraser', 'cable-stayed'), ('north shore industrial line', 'truss'),
                  # The Pattullo's replacement opened as the stal̕əw̓asəm (Riverview) Bridge and
                  # OSM carries the new name with no bridge:structure on it at all. It is a
                  # cable-stayed crossing; without this it draws as a bare deck over the Fraser.
@@ -658,7 +662,19 @@ def far_tile(tx, ty):
             ribbon(ov_, c, w + (2.5 if cl < 5 else 1.0), mat, z, min(nl, 15) | (16 if one else 0), cap=False)
     for k in rl_tree.query(bx, predicate='intersects'):
         if RAILS[k][0].length < 40 or RAILS[k][5]: continue
-        for p in clip_lines(RAILS[k][0].simplify(4), bx): c = densify(shapely.get_coordinates(p)[:, :2], 125); ribbon(ov_, c, 4, MAT['rail'], height(c[:, 0], c[:, 1]), 0, cap=False)
+        g_ = RAILS[k][0]
+        for p in clip_lines(g_.simplify(4), bx):
+            c = densify(shapely.get_coordinates(p)[:, :2], 125); z = height(c[:, 0], c[:, 1])
+            # A rail line on a bridge rides its deck, the same way the road above does two
+            # loops up. Without this the track was laid on the terrain, and under a bridge the
+            # terrain is the water: the Second Narrows rail crossing had its lift span standing
+            # over a line of rail running along the bottom of the inlet. PROF already holds the
+            # deck profile for every bridge way -- rails included, BRR builds it -- so the only
+            # thing missing was asking for it.
+            if ('t', k) in PROF:
+                s_, pp_, zz_ = PROF[('t', k)]
+                z = np.maximum(z, np.interp([shapely.line_locate_point(g_, shapely.points(q)) for q in c], s_, zz_))
+            ribbon(ov_, c, 4, MAT['rail'], z, 0, cap=False)
     for k in rn_tree.query(bx, predicate='intersects'):
         g, kd, w = RUN[k]
         for p in clip_lines(g, bx): c = densify(shapely.get_coordinates(p)[:, :2], 125); ribbon(ov_, c, w, MAT[kd], height(c[:, 0], c[:, 1]), 0, cap=False)
