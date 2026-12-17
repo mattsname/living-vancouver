@@ -459,3 +459,68 @@ Roughly in the order I would want them argued with.
    still points at the `city` release asset. Worth correcting before anybody reads it cold.
 4. **The city is not published.** `tools/pack-city.sh` writes the tarball and rewrites
    `deploy/city.env`; I did not run it, because pinning a new city is a deployment decision.
+
+---
+
+# Bridges, 17 December
+
+Four reported faults. **Three fixed, one measured and left for a decision.**
+
+## Fixed
+
+**Golden Ears had no towers** because the rule that keeps one carriageway per crossing kept the
+*widest* piece — a 99 m ramp stub, 20.7 m across where six lanes fan out — and discarded the
+2,018 m deck beside it at 13.3 m. 99 m is too short to build a span from, so it was dropped in
+silence. The reference is now the width of the **longest** piece. Golden Ears measures 544
+samples, 2,334 m, 26.4 m of clearance, and draws.
+
+**The Pattullo was missing a name, not a structure.** Its replacement opened as the
+*stal̕əw̓asəm (Riverview) Bridge*; OSM carries the new name and nothing tagged
+`bridge:structure` on it. Added to `STRUCTURE_FIX`.
+
+**Rail lines now ride their bridges.** The road ribbon asks `PROF` for the deck profile and
+lifts onto it; the rail ribbon, two loops down the same function, did not — it was laid on the
+terrain, and under a bridge the terrain is the water. 209 rail bridge ways pick up a deck. The
+Second Narrows was the reported one; the two largest were not:
+
+| | |
+|---|---|
+| SkyTrain Expo Line over the Fraser | **47.5 m** |
+| SkyTrain Canada Line over the Fraser | **24.8 m** |
+| North Shore Industrial Line, Second Narrows | **25.6 m** |
+
+The SkyTrain had been running along the riverbed at both crossings.
+
+## Measured, not fixed — the deck heights
+
+`burrard.obj` and `second-narrows-rail.obj` declare a `deck_z`, which forces the road onto the
+model's roadway. **`lions-gate.obj` and `ironworkers.obj` declare none**, which is very likely
+why those two are the pair that look wrong.
+
+Deck height read off each model's own geometry — the densest band of deck-edge vertices — with
+Burrard as the control, because its answer is already known:
+
+| model | derived from the model | declared | road is drawn at | gap |
+|---|---|---|---|---|
+| `burrard.obj` | 37.0 m | **36.0 m** ✅ control | — | method good to ~1 m |
+| `lions-gate.obj` | **42.4 m** | none | **57.6 m** | road ~15 m **above** the bridge |
+| `ironworkers.obj` | **54.0 m** | none | **45.9 m** | road ~8 m **below** the deck |
+
+**Two things follow, and they need a person.**
+
+1. Setting `deck_z` would pin each road to its model and close the gap. The numbers above come
+   from your models, not from me.
+2. **But Lions Gate's real deck is about 61 m above the water, and the model says 42 m.** So
+   pinning the road to the model would make them agree with each other and still disagree with
+   Vancouver. That is a question about the model, not about the bake.
+
+## A failed attempt, recorded
+
+I tried to fix the Pattullo's deck from the data instead of by declaration: its approach
+viaducts stand at ~40 m and are in the elevation survey, the 1,026 m river span is not in it at
+all, and the existing node reconciliation only carries a deck 90 m in from each end before it
+decays to the water.
+
+Carrying it the whole way across did not work, because **only one end is high**. The chain runs
+36 m → 47 m → 5 m → 5 m: one approach is measured and the other collapses. There is nothing to
+interpolate between. Reverted, and the bridge still needs a declared deck height.
