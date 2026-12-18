@@ -1,0 +1,87 @@
+# Living Vancouver
+
+A live 3D miniature of Vancouver in the browser. Geometry is **baked once** from open data into
+`web/public/city`; the moving parts — buses, ferries, ships, aircraft, trains, tide, weather —
+are polled continuously by one Node process and streamed to the client. It is a Three.js scene
+with hand-written shaders, not a map library over a basemap.
+
+A port of [Living Boston](https://github.com/RealMithrandir/living-boston) by another author.
+The renderer, adapter framework and architecture are theirs.
+
+## The three parts
+
+| | | |
+|---|---|---|
+| `tools/bake/` | Python, run by hand | open data → `web/public/city` |
+| `server/` | Node, always on | polls feeds, serves `/api/*` |
+| `web/` | Three.js | draws the city and everyone moving in it |
+
+`shared/` is the only code both server and web import. `registry/` declares every data source.
+
+## The frame, and the one invariant
+
+Everything is metres from `CENTER` (49.2827, -123.1207). x is east, **z is negative north**
+(`shared/geo.ts`), and the bake's Python calls that same axis `n`, positive north — so `z = -n`
+when reading between them.
+
+The frame is stated **twice** and the two must agree:
+
+- `tools/bake/geo.py` — `S, W, N, E` for the bake
+- `shared/model.ts` — `BOUNDS` for the live feeds
+
+Anything else that needs the frame **derives it** rather than restating it. The camera's reach
+in `web/src/engine/camera.ts` was four hand-fitted literals, and when the frame widened to the
+islands the city went somewhere the UI would not follow. An assertion in `geo.py` now refuses an
+`AREA_BOXES` entry that leaves the frame, because a box outside it does not fail — the height
+grid is only built across the frame and `bake.py` clamps to its edge, so the tile quietly gets
+the edge's height with no ground under it.
+
+## Running it
+
+```sh
+npm run dev                       # server + web, localhost:5173
+AREA=phase1 sh tools/bake.sh      # 42 tiles, minutes — use this to check a bake change
+sh .geo/bake-all.sh               # the whole city, 4,545 tiles, ~41 min, retried and resumable
+```
+
+`AREA` is defined by `AREA_BOXES` in `tools/bake/geo.py`. `all` is the mainland plus the three
+island corridors — not the full rectangle, which is mostly open Strait.
+
+Baking is memory-bound: `BAKE_JOBS` defaults to 6 and wants ~9 GB. A killed bake resumes from
+its `.resume` sidecars, so dropping to `BAKE_JOBS=4` costs only the tiles still to go.
+
+Edit mode (draw round buildings that should not exist, write them to `removals.json`) is
+dev-only: **shift+E** on localhost.
+
+## Deploying
+
+```sh
+sh tools/pack-city.sh             # only after a bake; re-pins deploy/city.env
+git commit -am "..."              # push.sh ships `git archive HEAD` — uncommitted is not deployed
+deploy/push.sh root@5.222.107.91
+```
+
+The city travels as a versioned tarball pinned in `deploy/city.env`; `push.sh` sends it only when
+the server's `meta.json` lacks that version. A re-pin without a commit means the city is skipped.
+`data/*.json*` are build output, gitignored, and copied **into the container's volume** — not
+beside the compose file, which is where they landed the first time and looked fine.
+
+## The documents
+
+- `DEV_NOTES.md` — **known rough edges**, each with what was measured and where to start. Read
+  this before being surprised by something.
+- `BAKE_REPORT.md` — what the bake does and what was measured proving it
+- `DATA_SOURCES.md` / `DATA_LICENSES.md` — every feed, its terms, and the queue of unintegrated ones
+- `ARCHITECTURE.md`, `docs/DEPLOY.md`, `docs/ADAPTERS.md`
+- `HANDOFF.md` — picking the project up cold. **Its commit count and city pin go stale; trust
+  `git log` and `deploy/city.env` over it.**
+- `ROADMAP.md` — **still Boston's**, inherited from upstream. Not a guide for Vancouver work.
+
+## Conventions
+
+Commits are prose: say what was observed, what changed, and what was measured — including the
+attempts that did not survive. `BAKE_REPORT.md` and `DEV_NOTES.md` carry the same habit; a
+number that was measured gets written down with the thing it was measured on.
+
+There is a separate permanent fork at `/Users/lng32/living-vancouver-port` for port-specific
+work. Geometry improvements flow from it into this repo; its identity and framing do not.
