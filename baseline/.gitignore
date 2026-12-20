@@ -1,0 +1,4 @@
+roll-*.sql.gz
+backup.out
+backup.err
+*.part
