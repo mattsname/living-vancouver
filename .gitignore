@@ -42,3 +42,16 @@ tools/bake/models/reference/*
 # the massing trial's working directory: downloaded city datasets, orthophoto patches, the
 # meshes it writes to compare. Everything in here is rebuilt by tools/massing/build.py.
 .work/
+
+# Video working files and source footage. These must never reach GitHub: the parade
+# footage is private aggregate-only source material, and the LinkedIn export is 445 MB.
+# `.work/` above is a different directory -- this covers work/, which the crowd tooling uses.
+work/
+video/
+*.mp4
+*.mov
+*.mkv
+*.webm
+
+# the edit-mode writer keeps its own backup beside removals.json
+removals.json.bak
