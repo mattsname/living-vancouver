@@ -13,7 +13,14 @@
 set -e
 cd "$(dirname "$0")/.."
 HOST=${HOST:-root@5.222.107.91}
-SRC=/var/lib/docker/volumes/living-vancouver_data/_data/transit-log.db
+# A dedicated key that can do exactly one thing. Its authorized_keys entry is
+#   restrict,command="/usr/local/bin/export-rollups" ...
+# so sshd discards whatever command is sent here and runs the export instead; the word below is
+# a placeholder, not an instruction. -F /dev/null and IdentitiesOnly keep this independent of
+# ~/.ssh/config and of any agent, which is the whole point: a launchd job has neither, and the
+# everyday key is passphrase-protected and cannot be used unattended.
+KEY=${KEY:-$HOME/.ssh/id_lv_backup}
+SSHOPTS="-F /dev/null -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -i $KEY"
 OUT=baseline
 mkdir -p "$OUT"
 F="$OUT/roll-$(date +%Y-%m-%d).sql.gz"
@@ -25,23 +32,7 @@ TMP="$F.part"
 rm -f "$TMP"          # a run that was killed outright never reaches the trap
 trap 'rm -f "$TMP"' EXIT
 
-ssh -o BatchMode=yes "$HOST" "python3 - <<'PY' | gzip -9
-import sqlite3, sys
-d = sqlite3.connect('file:$SRC?mode=ro', uri=True, timeout=60)
-tabs = [r[0] for r in d.execute(\"select name from sqlite_master where type='table' and name like 'roll_%'\")]
-out = sys.stdout
-out.write('-- living-vancouver transit roll-ups\n')
-for t in tabs:
-    ddl = d.execute('select sql from sqlite_master where name=?', (t,)).fetchone()[0]
-    out.write(ddl + ';\n')
-    for line in d.iterdump():
-        pass
-for t in tabs:
-    cols = [c[1] for c in d.execute('pragma table_info(%s)' % t)]
-    for row in d.execute('select * from %s' % t):
-        vals = ','.join('NULL' if v is None else (repr(v) if isinstance(v, str) else str(v)) for v in row)
-        out.write('insert into %s values(%s);\n' % (t, vals))
-PY" > "$TMP" || { echo "ssh/export failed; previous backup left untouched"; exit 1; }
+ssh $SSHOPTS "$HOST" export-rollups > "$TMP" || { echo "ssh/export failed; previous backup left untouched"; exit 1; }
 
 [ -s "$TMP" ] || { echo "backup came back empty; previous backup left untouched"; exit 1; }
 gzip -t "$TMP" || { echo "backup is not valid gzip; previous backup left untouched"; exit 1; }
