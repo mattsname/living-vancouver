@@ -55,3 +55,6 @@ video/
 
 # the edit-mode writer keeps its own backup beside removals.json
 removals.json.bak
+
+# YOLO weights, fetched on first run
+yolo11n.pt
