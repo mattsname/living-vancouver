@@ -20,7 +20,11 @@ import argparse, datetime, json, os, shutil, sqlite3, subprocess, sys, tempfile,
 FFMPEG = os.path.expanduser('~/bin/ffmpeg')
 GRID_W, GRID_H = 9, 16          # 720x1280 -> 80x80 px cells
 SHOT_CUT = 0.55                 # histogram correlation below this starts a new shot
-PAN_PX = 6.0                    # median flow magnitude above this = camera is moving
+# Median optical-flow magnitude above this means the camera moved too much to use the frame.
+# Calibrated for frames two seconds apart, NOT adjacent ones: a handheld phone resting on a
+# balcony rail drifts 7-10 px over two seconds even when it feels still. The first value tried
+# here was 6, which rejected 27 of 30 frames and left only shots of water and sky.
+PAN_PX = 28.0
 CLOSEUP_FRAC = 0.40             # a person taller than this fraction of frame = close-up
 
 
@@ -44,6 +48,11 @@ def main():
     ap.add_argument('--db', default='work/crowd/crowd.db')
     ap.add_argument('--heatmap', default=None, help='write one frame\'s density grid as a png')
     ap.add_argument('--model', default='yolo11n.pt')
+    ap.add_argument('--conf', type=float, default=0.10,
+                    help='detector confidence. 0.25 misses most of a distant crowd; '
+                         '0.05 roughly doubles the count and starts inventing people')
+    ap.add_argument('--imgsz', type=int, default=640,
+                    help='640 beats 1280 and 1920 here -- upscaling past native hurts')
     a = ap.parse_args()
 
     import cv2, numpy as np
@@ -105,7 +114,7 @@ def main():
             grid = [[0] * GRID_W for _ in range(GRID_H)]
             n = 0
             if not skip:
-                res = model.predict(img, classes=[0], conf=0.25, verbose=False)[0]
+                res = model.predict(img, classes=[0], conf=a.conf, imgsz=a.imgsz, verbose=False)[0]
                 boxes = res.boxes.xyxy.cpu().numpy() if res.boxes is not None else []
                 tallest = 0.0
                 for x1, y1, x2, y2 in boxes:
