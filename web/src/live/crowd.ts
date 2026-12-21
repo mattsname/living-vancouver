@@ -71,6 +71,14 @@ float densOf(float u){ return u < 0. ? uPlaza : densAt(u); }
 // The same split the standalone page draws with: below .45 it is people waiting, above it the
 // procession is passing. One formula, so the two pictures agree about what is happening.
 float hotOf(float v){ return clamp((v - .45) / .55, 0., 1.); }
+// How much of the crowd is drawn as people rather than as mass, at this distance from the
+// camera. Both passes call it, and that is the point: the figures giving way and the drape
+// coming back must be the same number. They were not -- the figures stopped at a hard 760 m
+// and the drape dimmed on zoom alone -- which cut a clean straight line across the Plaza of
+// Nations where one side had figures, the other had a dimmed drape, and the seam between them
+// had neither. A circle around the camera, drawn on the ground, is a very convincing slice.
+uniform float uNear, uFar;
+float figFade(float d){ return 1. - smoothstep(uNear, uFar, d); }
 `;
 
 export class Crowd {
@@ -88,7 +96,8 @@ export class Crowd {
   private dens: Float32Array | null = null;
   private tex: THREE.DataTexture | null = null;
   private mass?: THREE.Mesh; private figs?: THREE.Mesh;
-  private uni = { uDens: { value: null as THREE.Texture | null }, uN: { value: 1 }, uPlaza: { value: 0 }, uAlpha: { value: 0 }, uFig: { value: 0 }, uDim: { value: 0 } };
+  /** where figures start giving way to the drape, and where they are gone, in metres */
+  private uni = { uDens: { value: null as THREE.Texture | null }, uN: { value: 1 }, uPlaza: { value: 0 }, uAlpha: { value: 0 }, uFig: { value: 0 }, uDim: { value: 0 }, uNear: { value: 420 }, uFar: { value: 1000 } };
   /** how many people the model puts on the ground at its peak, which is what `figs` draws */
   peak = 0;
   /**
@@ -201,8 +210,10 @@ export class Crowd {
           t = pow(t * prof * clump, .8); if (t < .012) discard;
           vec3 col = vKind > .5 ? vec3(.74, .40, 1.) : mix(vec3(.28, .48, 1.), vec3(1., .60, .28), hot);
           // additive, so distance has to take light away rather than mix fog in
-          float far = exp(-max(0., distance(vW, cameraPosition) - uFocusDist * .8) * uFogDen * 1.4);
-          gl_FragColor = vec4(col * t * (.52 + .40 * hot) * uAlpha * far * (1. - .72 * uDim), 1.);
+          float d = distance(vW, cameraPosition);
+          float far = exp(-max(0., d - uFocusDist * .8) * uFogDen * 1.4);
+          // give way exactly where the figures are standing, and come back where they are not
+          gl_FragColor = vec4(col * t * (.52 + .40 * hot) * uAlpha * far * (1. - .72 * uDim * figFade(d)), 1.);
         }`,
     }));
     this.mass.frustumCulled = false; this.mass.renderOrder = 45; this.group.add(this.mass);
@@ -262,11 +273,14 @@ export class Crowd {
         varying vec2 vQ; varying vec3 vW; varying float vSeed, vHot;
         void main(){
           float v = densOf(iInf.x);
+          float k = uFig * figFade(distance(iPos, cameraPosition));
           // nothing to draw: collapse the quad to a point behind the camera rather than
           // branching the whole crowd out of the draw call
-          if (v < iInf.y || uFig < .004 || distance(iPos, cameraPosition) > 760.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+          if (v < iInf.y || k < .004) { gl_Position = vec4(2., 2., 2., 1.); return; }
           vHot = hotOf(v); vSeed = iInf.z; vQ = position.xy;
-          float h = iInf.w * min(1., uFig * 1.6);
+          // shrinking into the ground rather than vanishing, so the far edge of the crowd is a
+          // gradient and not an event
+          float h = iInf.w * min(1., k * 1.6);
           vec3 right = normalize(vec3(viewMatrix[0][0], 0., viewMatrix[2][0]));
           vec3 p = iPos + right * position.x * h * .76 + vec3(0., (position.y + .5) * h, 0.);
           vec4 w = modelMatrix * vec4(p, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
