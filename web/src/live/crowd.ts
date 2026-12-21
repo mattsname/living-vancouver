@@ -117,7 +117,12 @@ export class Crowd {
   /** Fetched and built once, the first time anything asks to see it. */
   load() { return (this.loading ??= this.fetch()); }
   private async fetch() {
-    const m: ParadeModel = await (await fetch(this.url)).json();
+    // `no-cache` revalidates rather than refetching: a 304 when the model has not moved, the
+    // new file the moment it has. Vite content-hashes what it bundles, but this lives in
+    // web/static under a fixed name, so a browser that has seen the parade once will otherwise
+    // keep showing the version it saw -- which is how a corrected window went out and changed
+    // nothing for anybody who had already looked.
+    const m: ParadeModel = await (await fetch(this.url, { cache: 'no-cache' })).json();
     this.model = m;
     if (m.fromMs && m.toMs) { this.from = m.fromMs; this.to = m.toMs; }
     else { const off = zoneOffsetMs(m.date, m.tz); this.from = Date.parse(`${m.date}T${m.from}:00Z`) - off; this.to = Date.parse(`${m.date}T${m.to}:00Z`) - off; }
