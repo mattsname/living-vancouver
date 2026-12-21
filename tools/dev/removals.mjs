@@ -16,7 +16,7 @@
  *  one `mv` away from being undone.
  */
 import { createServer } from 'node:http';
-import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,21 @@ const MAX = 1 << 20;
 // claims to is not one of ours.
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
+// A save used to be a blind overwrite of the whole file, and the edit mode reads it exactly
+// once when the page opens. So a tab left open from an earlier session held a stale list, and
+// the next save silently replaced whatever was on disk with it. That is how two painted areas
+// around Canada Place disappeared: the browser had loaded zero zones, named its first new one
+// "area 1" from its own count, and wrote a file with the older two gone. They came back only
+// because they had been committed the night before.
+//
+// The version is the file's mtime and size. The client is handed it on load and must send it
+// back; if the file has moved on since, the save is refused rather than applied. Cheap, and it
+// turns silent loss into a message.
+const version = async () => {
+  try { const s = await stat(FILE); return `${Math.round(s.mtimeMs)}-${s.size}`; }
+  catch { return 'absent'; }
+};
+
 const cors = (res, origin) => {
   if (!LOCAL.test(origin)) return false;
   res.setHeader('access-control-allow-origin', origin);
@@ -55,7 +70,9 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/removals') {
     let doc = { buildings: [], zones: [] };
     try { doc = JSON.parse(await readFile(FILE, 'utf8')); } catch { /* no file yet */ }
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(doc));
+    const v = await version();
+    res.writeHead(200, { 'content-type': 'application/json', etag: v })
+       .end(JSON.stringify({ ...doc, _version: v }));
     return;
   }
   if (req.method !== 'POST' || req.url !== '/removals') { res.writeHead(404).end(); return; }
@@ -66,6 +83,18 @@ const server = createServer(async (req, res) => {
   }
   let doc;
   try { doc = JSON.parse(body); } catch { res.writeHead(400).end('not json'); return; }
+  const now = await version();
+  if (doc._version === undefined) {
+    res.writeHead(400).end('missing _version — reload the page so it can read the current file');
+    return;
+  }
+  if (doc._version !== now) {
+    res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({
+      error: 'removals.json changed since this page loaded it; saving would discard that change',
+      yours: doc._version, current: now,
+    }));
+    return;
+  }
   const keys = [...new Set((doc.buildings ?? []).map(String))].filter((k) => /^[0-9a-f]{6,32}$/.test(k));
   if (keys.length !== (doc.buildings ?? []).length) {
     res.writeHead(400).end('keys must be hex'); return;
@@ -100,7 +129,8 @@ const server = createServer(async (req, res) => {
     res.writeHead(500).end(String(e)); return;
   }
   console.log(`${new Date().toISOString()}  wrote ${keys.length} building${keys.length === 1 ? '' : 's'} and ${zones.length} area${zones.length === 1 ? '' : 's'} to removals.json`);
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, n: keys.length, zones: zones.length }));
+  res.writeHead(200, { 'content-type': 'application/json' })
+     .end(JSON.stringify({ ok: true, n: keys.length, zones: zones.length, _version: await version() }));
 });
 
 server.listen(PORT, HOST, async () => {

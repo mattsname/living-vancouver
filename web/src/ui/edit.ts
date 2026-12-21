@@ -44,6 +44,10 @@ const WRITER = 'http://127.0.0.1:8799/removals';
 
 export class EditMode {
   private on = false;
+  /** The writer's version of removals.json as it was when this page read it. Sent back on
+   *  every save so a stale tab cannot overwrite a file that has moved on since. */
+  private version = 'absent';
+  private stale = false;
   private shape: 'lasso' | 'circle' = 'circle';
   private pts: [number, number][] = [];
   private drawing = false;
@@ -117,6 +121,7 @@ export class EditMode {
         const j = await r.json();
         this.removals = (Array.isArray(j) ? j : j.buildings ?? []).map(String);
         this.zones = Array.isArray(j) ? [] : (j.zones ?? []);
+        this.version = (Array.isArray(j) ? null : j._version) ?? 'absent';
         this.render();
         return;
       } catch { /* try the next */ }
@@ -373,8 +378,19 @@ export class EditMode {
     try {
       const r = await fetch(WRITER, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(this.file()),
+        body: JSON.stringify({ ...this.file(), _version: this.version }),
       });
+      if (r.status === 409) {
+        // Somebody or something else wrote the file after this page read it. Refuse rather
+        // than overwrite, and say so loudly: the work is still here, in this tab, and
+        // Download will save it. Reloading is what makes saving possible again.
+        this.stale = true;
+        this.toast('removals.json changed on disk since this page opened. NOTHING WAS SAVED. '
+          + 'Press Download to keep this session, then reload the page.');
+        this.render();
+        return false;
+      }
+      if (r.ok) { try { this.version = (await r.json())._version ?? this.version; } catch { /* keep */ } }
       return r.ok;
     } catch { return false; }
   }
