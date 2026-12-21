@@ -2,6 +2,12 @@
 """Reconstruct the parade crowd along Pacific Boulevard, 14:00-17:30.
 
   crowd_model.py [--out work/crowd/parade-model.html]
+  crowd_model.py --json web/static/parade/mls-cup-2026.json     # the same model, for the city
+
+The model is built once and has two consumers: the standalone page this writes, and the crowd
+layer in the 3D city, which reads the --json form. They must not drift apart -- a figure
+standing in the city and a blob on the page are the same number or one of them is lying -- so
+there is one `build()` and two ways of printing it.
 
 This is a RECONSTRUCTION, not a measurement, and the page says so in as many words. There is
 no footage that covers ninety minutes of Pacific Boulevard; what exists is a handful of
@@ -125,14 +131,27 @@ def chain(segs, start, end, max_step=130.0):
     return dense
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--route', default='work/crowd/pacific.json')
-    ap.add_argument('--roads', default='work/crowd/roads.json')
-    ap.add_argument('--out', default='work/crowd/parade-model.html')
-    a = ap.parse_args()
+# How deep the crowd stands behind the kerb. The kerb itself is *not* a constant: it comes from
+# `tools/parade_areas.py`, which reads the lane count off each Pacific Boulevard segment and
+# runs it through bake.py's own width rule, so the crowd lines the kerb the city actually draws
+# -- 5.0 m where the carriageway is two lanes, 7.55 m where it is four. A flat 9 m was the first
+# attempt and it stood the figures in the asphalt, because the chained route is one carriageway
+# of a divided road and not the whole boulevard.
+#
+# The 6 m behind it is the assumption that is left, and it is the one thing here that nothing
+# measured: it is sidewalk plus verge, and the clip showing people on the sidewalk and not in
+# the roadway is the only check on it.
+WALK_M = 6.0
+KERB_FALLBACK = 5.0
+# What the band's full density means, in people per square metre. Nothing measured it: the one
+# hard count is twenty people in one frame, from a detector that cannot resolve a packed crowd,
+# so it is a floor and not a count. 2.0/m2 is a standing crowd that can still shuffle, and it is
+# written down here so that a viewer counting figures in the city knows what they are counting.
+PEAK_PER_M2 = 2.0
 
-    segs = json.load(open(a.route))
+
+def build(route_path, roads_path, plaza_path):
+    segs = json.load(open(route_path))
     route = chain(segs, DAVIE, PLAZA)
     cum, total = [0.0], 0.0
     for i in range(1, len(route)):
@@ -192,14 +211,55 @@ def main():
              else None if w is None else total * w)
         obs.append({**o, 's': None if s is None else round(s, 1)})
 
-    data = {'route': [[round(x, 1), round(z, 1)] for x, z in route],
+    plaza = json.load(open(plaza_path)) if plaza_path else {'stage': list(PLAZA), 'areas': []}
+    ground = sum(o['area'] for o in plaza['areas'])
+    if ground:
+        print(f'  plaza ground: {ground:,} m2 over {len(plaza["areas"])} measured polygons')
+
+    # the kerb at each route point: the nearest Pacific Boulevard vertex's half-width
+    samples = plaza.get('kerb') or []
+    kerb = []
+    for x, z in route:
+        if samples:
+            kerb.append(min(samples, key=lambda s: (s[0] - x) ** 2 + (s[1] - z) ** 2)[2])
+        else:
+            kerb.append(KERB_FALLBACK)
+    if samples:
+        import collections
+        tally = collections.Counter(kerb)
+        print('  kerb along the route: ' + ', '.join(f'{n} points at {k} m' for k, n in sorted(tally.items())))
+
+    return {'route': [[round(x, 1), round(z, 1)] for x, z in route],
             'cum': [round(c, 1) for c in cum], 'total': round(total, 1),
             'marinaside_s': round(MARINASIDE, 1), 'plaza': [round(PLAZA[0], 1), round(PLAZA[1], 1)],
             'davie': [round(DAVIE[0], 1), round(DAVIE[1], 1)],
-            'roads': json.load(open(a.roads)), 'frames': frames, 'observations': obs, 'N': N}
-    open(a.out, 'w').write(PAGE.replace('__DATA__', json.dumps(data, separators=(',', ':'))))
+            'roads': json.load(open(roads_path)) if roads_path else [],
+            'frames': frames, 'observations': obs, 'N': N,
+            'areas': plaza['areas'], 'kerb': kerb, 'walk': WALK_M, 'perM2': PEAK_PER_M2,
+            'from': f'{T0//60:02d}:{T0%60:02d}', 'to': f'{T1//60:02d}:{T1%60:02d}',
+            'date': '2026-12-19', 'tz': 'America/Vancouver',
+            'title': 'MLS Cup parade', 'basis': 'reconstruction'}
+
+
+def main():
     import os
-    print(f'wrote {a.out} ({os.path.getsize(a.out)/1024:.0f} kB, {len(frames)} minutes)')
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--route', default='work/crowd/pacific.json')
+    ap.add_argument('--roads', default='work/crowd/roads.json')
+    ap.add_argument('--plaza', default='work/crowd/plaza.json')
+    ap.add_argument('--out', default='work/crowd/parade-model.html')
+    ap.add_argument('--json', help='write the model itself, for the crowd layer in the city')
+    a = ap.parse_args()
+
+    # the page carries its own street map; the city already has the real streets
+    data = build(a.route, a.roads if not a.json else None, a.plaza if os.path.exists(a.plaza) else None)
+    out = a.json or a.out
+    if a.json:
+        os.makedirs(os.path.dirname(a.json) or '.', exist_ok=True)
+        open(a.json, 'w').write(json.dumps(data, separators=(',', ':')))
+    else:
+        open(a.out, 'w').write(PAGE.replace('__DATA__', json.dumps(data, separators=(',', ':'))))
+    print(f'wrote {out} ({os.path.getsize(out)/1024:.0f} kB, {len(data["frames"])} minutes)')
 
 
 PAGE = r"""<!doctype html>

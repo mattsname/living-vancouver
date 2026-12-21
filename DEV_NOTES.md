@@ -4,6 +4,50 @@ Things that are wrong, or only half right, and were left that way on purpose. Ea
 what was observed, what is suspected, and where to start. Nothing here is a mystery nobody has
 looked at — they are all places where looking stopped before the cause was found.
 
+## The parade reconstruction may be an hour late
+
+**Unresolved, and Matt can settle it in one word**: the crowd model runs 14:00–17:30, and the
+evidence says it should probably be 13:00–16:30. The 3D crowd layer and the standalone page
+both take their clock from `OBSERVATIONS` in `scripts/crowd_model.py`, so a single edit there
+moves all of it; nothing else needs touching, because the renderer derives the window from the
+model's own `date`, `from`, `to` and `tz`.
+
+**What is wrong.** The capture laptop's clock was on **MST (UTC−7)** while Vancouver was on
+**PST (UTC−8)**. Every time written as text into the event capture's `notes` is therefore an
+hour ahead of Vancouver, and those texts are what the observation list was built from. The
+`ts` column beside them is plain epoch and is not affected.
+
+**Measured, 21 December:**
+
+| | |
+|---|---|
+| `date +%Z` on this machine | `MST -0700` |
+| note `ts` 1797710332 | 19:58:52 UTC = **11:58 Vancouver** |
+| capture window by `ts` | 11:58 → 16:59 Vancouver, not 12:58 → 17:59 |
+| note at `ts` 12:33:52 | reports corridor delays "at 13:00 → 13:10 → **13:25**" |
+| own clip filename | `PXL_20261219_213119025.mp4` = 21:31:19 UTC = **13:31 Vancouver** |
+| the model puts that clip at | **14:32** |
+
+The delay note is the clean proof: a note written at 12:33 cannot report a measurement taken at
+13:25, so its quoted times run an hour ahead of its own `ts`. Pixel filenames are UTC, so the
+clip is independent, device-stamped evidence of when the procession passed Marinaside — and it
+agrees with the `[recalled]` note at `ts` 13:30, "Crowd walks past on the Marina side". Every
+recalled note lines up with the model at exactly −60 min, right through to "all closures lifted"
+at `ts` 16:30 against the model's 17:30.
+
+**What argues the other way**, and why this has not simply been changed: one observation,
+14:15, is sourced to a *reference clip captioned "Plaza of Nations 2:15 pm"*. A third party's
+caption would be in Vancouver time and would not have the MST problem. It is also the one
+observation whose text — a crowd lining both sides, waiting, road still open to cars — could
+describe either side of the procession, so it is weak against the filename. And the "scheduled
+~2:00pm **local**" note has the same word "local" in it that the rest of the file gets wrong.
+
+**Attempted and inconclusive**: looking for the closure in the measured bus data. Corridor mean
+delay (buses within 160 m of the route) is noisy all afternoon, +1372 s at 15:55 and +936 s at
+15:10, with no single signature. Counting buses physically on the route (within 35 m) gives two
+minima, 13:00 and 14:10. Neither picks an hour. The capture is in
+`events/2026-12-19-mls-cup-parade.db`; the queries are in the commit message.
+
 ## The removals edit mode misses small geometry
 
 **Observed** (16 December, by Matt): selecting works on downtown towers and does not seem to

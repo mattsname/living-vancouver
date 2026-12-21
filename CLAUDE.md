@@ -53,6 +53,24 @@ its `.resume` sidecars, so dropping to `BAKE_JOBS=4` costs only the tiles still 
 Edit mode (draw round buildings that should not exist, write them to `removals.json`) is
 dev-only: **shift+E** on localhost.
 
+## The parade
+
+One afternoon is replayable inside the city: 19 December, the MLS Cup parade. Two halves, and
+they must not be confused — the **crowd is a reconstruction**, the **vehicles are measured**.
+
+```sh
+.geo/venv/bin/python tools/parade_areas.py              # OSM -> car park, plaza, kerb widths
+python3 scripts/crowd_model.py --json web/static/parade/mls-cup-2026.json
+python3 scripts/crowd_model.py                          # the same model as a standalone page
+node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db   # capture -> history frames
+```
+
+`scripts/crowd_model.py` has one `build()` and two consumers, so the page and the city cannot
+drift apart. Its inputs live in the gitignored `work/crowd/`; the model it writes is committed,
+because `work/` never reaches the deploy. The crowd layer derives its window from the model's
+own `date`/`from`/`to`/`tz` — **read the parade note in `DEV_NOTES.md` before trusting the
+hour.** `event-frames.mjs` is idempotent and prints its own undo.
+
 ## Deploying
 
 ```sh
