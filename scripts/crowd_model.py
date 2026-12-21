@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Reconstruct the parade crowd along Pacific Boulevard, 14:00-17:30.
+
+  crowd_model.py [--out work/crowd/parade-model.html]
+
+This is a RECONSTRUCTION, not a measurement, and the page says so in as many words. There is
+no footage that covers ninety minutes of Pacific Boulevard; what exists is a handful of
+moments, from a window, a news helicopter and some phones. The model is the thing that joins
+them up, and every moment it is pinned to is drawn on the timeline so a viewer can see which
+parts are observed and which are interpolation.
+
+Three things move:
+
+  lining    people gathered along the kerb before the parade arrives. Builds through the
+            early afternoon, holds, then decays behind the procession as people follow it
+            or go home.
+  front     the procession itself: a travelling bulge, narrow and bright, moving east at a
+            walking pace set by the observations rather than assumed.
+  plaza     the destination. Mass accumulates as the front arrives and the following crowd
+            drains into it, holds for a couple of hours of stage and music, then disperses.
+
+Density is relative throughout. The one hard number we have -- twenty people detected in a
+frame -- is a floor from a detector that cannot resolve a packed crowd, so putting absolute
+counts on this would be inventing precision.
+"""
+import argparse, json, math
+
+CLAT, CLON = 49.2827, -123.1207
+_p = math.radians(CLAT)
+MLAT = 111132.954 - 559.822 * math.cos(2 * _p) + 1.175 * math.cos(4 * _p)
+MLON = 111412.84 * math.cos(_p) - 93.5 * math.cos(3 * _p) + 0.118 * math.cos(5 * _p)
+toX = lambda lon: (lon - CLON) * MLON
+toZ = lambda lat: -(lat - CLAT) * MLAT
+
+DAVIE = (toX(-123.1235), toZ(49.2740))        # parade start, Davie & Pacific
+PLAZA = (toX(-123.1100), toZ(49.2748))        # Plaza of Nations
+
+# Everything the reconstruction is pinned to. `kind` drives how it is drawn on the timeline.
+OBSERVATIONS = [
+    dict(t='14:00', kind='note',  where=None,
+         what='Pacific Blvd EB fully closed from Davie eastward', src='field notes'),
+    dict(t='14:15', kind='video', where='plaza',
+         what='Crowd lining both sides near Plaza of Nations, waiting; road still open to cars',
+         src='reference clip, caption "Plaza of Nations 2:15 pm"'),
+    dict(t='14:24', kind='video', where=0.45,
+         what='Procession mid-route, dense crowd packing both sidewalks',
+         src='Global News replay, t=1800s'),
+    dict(t='14:32', kind='video', where='marinaside',
+         what='Procession passing Marinaside; 20 people detected, a floor not a count',
+         src='own clip, anchored view 5'),
+    dict(t='14:40', kind='note',  where='marinaside',
+         what='Crowd tapers to stragglers behind the procession', src='field notes'),
+    dict(t='14:50', kind='video', where='plaza',
+         what='Buses arriving at Plaza of Nations, road ahead of them clear',
+         src='reference clip'),
+    dict(t='15:00', kind='note',  where='plaza',
+         what='Procession complete; celebration under way', src='field notes + reference clip'),
+    dict(t='15:45', kind='note',  where='marinaside',
+         what='Pacific EB down to one lane, traffic slow', src='field notes'),
+    dict(t='16:05', kind='note',  where='marinaside',
+         what='Pacific EB closed again between Nelson and Paquin Way; gridlock', src='field notes'),
+    dict(t='16:15', kind='data',  where='marinaside',
+         what='Bus delay in the corridor peaks at +357 s', src='transit capture'),
+    dict(t='17:30', kind='note',  where=None,
+         what='All closures lifted, traffic flowing normally', src='field notes'),
+]
+
+T0, T1, STEP = 14 * 60, 17 * 60 + 30, 1       # minutes since midnight, 1-minute steps
+FRONT_START, FRONT_ARRIVE = 14 * 60 + 20, 14 * 60 + 50
+PLAZA_PEAK, PLAZA_FADE_END = 17 * 60, 17 * 60 + 30
+
+
+def chain(segs, start, end, max_step=130.0):
+    """Order the Pacific Blvd fragments into one polyline running start -> end.
+
+    Walks the vertices by nearest-neighbour rather than sorting them along the straight line
+    between the ends. Pacific Boulevard curves most of the way round False Creek, so a chord
+    projection interleaves fragments that are nowhere near each other -- the first attempt
+    produced four jumps over 60 m and finished 171 m from where it should have.
+    """
+    import heapq
+    pts = []
+    for s in segs:
+        pts.extend(tuple(p) for p in s)
+    pts = list(dict.fromkeys(pts))                      # dedupe, keep order
+    n = len(pts)
+    adj = [[] for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            d = math.dist(pts[i], pts[j])
+            if d <= max_step:
+                adj[i].append((j, d)); adj[j].append((i, d))
+    a = min(range(n), key=lambda i: math.dist(pts[i], start))
+    b = min(range(n), key=lambda i: math.dist(pts[i], end))
+    dist = [math.inf] * n; prev = [-1] * n; dist[a] = 0
+    pq = [(0.0, a)]
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist[u] + 1e-9: continue
+        if u == b: break
+        for v, w in adj[u]:
+            if d + w < dist[v]:
+                dist[v] = d + w; prev[v] = u; heapq.heappush(pq, (dist[v], v))
+    if dist[b] is math.inf:
+        raise SystemExit('no connected path along the route; raise max_step')
+    path, u = [], b
+    while u != -1:
+        path.append(pts[u]); u = prev[u]
+    path = path[::-1]
+    # Densify. OSM draws a straight stretch of Pacific Blvd as a two-point segment over 100 m,
+    # so the shortest path is correct but coarse; nothing below 90 m connects at all, which is
+    # how we know the long hops are the road and not corner-cutting. Interpolating along them
+    # is geometrically exact and makes the crowd band render smoothly.
+    dense = [path[0]]
+    for i in range(1, len(path)):
+        a2, b2 = path[i-1], path[i]
+        d = math.dist(a2, b2)
+        for k in range(1, max(1, int(d // 15)) + 1):
+            f = k / max(1, int(d // 15))
+            dense.append((a2[0] + (b2[0]-a2[0])*f, a2[1] + (b2[1]-a2[1])*f))
+    return dense
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--route', default='work/crowd/pacific.json')
+    ap.add_argument('--roads', default='work/crowd/roads.json')
+    ap.add_argument('--out', default='work/crowd/parade-model.html')
+    a = ap.parse_args()
+
+    segs = json.load(open(a.route))
+    route = chain(segs, DAVIE, PLAZA)
+    cum, total = [0.0], 0.0
+    for i in range(1, len(route)):
+        total += math.dist(route[i - 1], route[i])
+        cum.append(total)
+    print(f'route: {len(route)} points, {total:.0f} m from Davie to Plaza of Nations')
+
+    # where the observed places fall along the route
+    def s_of(pt):
+        best, bs = 1e9, 0
+        for i, p in enumerate(route):
+            d = math.dist(p, pt)
+            if d < best:
+                best, bs = d, cum[i]
+        return bs
+    MARINASIDE = s_of((215.0, 945.0))
+    S_PLAZA = total
+    print(f'  Marinaside at {MARINASIDE:.0f} m along; Plaza at {S_PLAZA:.0f} m')
+
+    def front_s(t):
+        if t <= FRONT_START: return None
+        if t >= FRONT_ARRIVE: return S_PLAZA
+        return S_PLAZA * (t - FRONT_START) / (FRONT_ARRIVE - FRONT_START)
+
+    N = 90                                        # samples along the route
+    frames = []
+    for t in range(T0, T1 + 1, STEP):
+        f = front_s(t)
+        dens = []
+        for k in range(N):
+            s = total * k / (N - 1)
+            # lining crowd: builds 13:40-14:15, holds, decays once the front has passed
+            build = max(0.0, min(1.0, (t - (13 * 60 + 40)) / 35))
+            v = 0.42 * build
+            if f is not None and s < f:
+                gone = (f - s) / 240.0                      # decays over ~240 m behind
+                v *= max(0.18, 1 - gone)
+            # the procession itself: a bright, narrow travelling bulge
+            if f is not None:
+                d = abs(s - f)
+                v += 1.0 * math.exp(-(d * d) / (2 * 55 * 55))
+            dens.append(round(v, 3))
+        # the plaza: fills as the front arrives and the tail drains in, holds, disperses
+        if t < FRONT_ARRIVE - 20:
+            plaza = 0.25 * max(0.0, min(1.0, (t - (13 * 60 + 40)) / 40))
+        elif t < PLAZA_PEAK:
+            plaza = min(1.0, 0.3 + 0.7 * (t - (FRONT_ARRIVE - 20)) / 70)
+        else:
+            plaza = max(0.0, 1 - (t - PLAZA_PEAK) / (PLAZA_FADE_END - PLAZA_PEAK))
+        frames.append({'t': f'{t//60:02d}:{t%60:02d}', 'front': None if f is None else round(f, 1),
+                       'dens': dens, 'plaza': round(plaza, 3)})
+
+    obs = []
+    for o in OBSERVATIONS:
+        w = o['where']
+        s = (MARINASIDE if w == 'marinaside' else S_PLAZA if w == 'plaza'
+             else None if w is None else total * w)
+        obs.append({**o, 's': None if s is None else round(s, 1)})
+
+    data = {'route': [[round(x, 1), round(z, 1)] for x, z in route],
+            'cum': [round(c, 1) for c in cum], 'total': round(total, 1),
+            'marinaside_s': round(MARINASIDE, 1), 'plaza': [round(PLAZA[0], 1), round(PLAZA[1], 1)],
+            'davie': [round(DAVIE[0], 1), round(DAVIE[1], 1)],
+            'roads': json.load(open(a.roads)), 'frames': frames, 'observations': obs, 'N': N}
+    open(a.out, 'w').write(PAGE.replace('__DATA__', json.dumps(data, separators=(',', ':'))))
+    import os
+    print(f'wrote {a.out} ({os.path.getsize(a.out)/1024:.0f} kB, {len(frames)} minutes)')
+
+
+PAGE = r"""<!doctype html>
+<meta charset="utf-8">
+<title>Parade crowd reconstruction - Pacific Blvd</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;background:#080a0d;color:#dfe3e8;font:14px/1.5 -apple-system,system-ui,sans-serif}
+  .wrap{display:flex;gap:16px;padding:16px;align-items:flex-start}
+  canvas{display:block;background:#0c1016;border:1px solid #1b242e;border-radius:10px}
+  .side{width:352px}
+  h1{font-size:17px;margin:0 0 3px;font-weight:600}
+  .sub{color:#78838e;font-size:12px;margin:0 0 13px}
+  .warn{background:#2a1f10;border:1px solid #5c4420;border-radius:8px;padding:9px 11px;
+        font-size:12px;color:#e8c98a;margin-bottom:12px;line-height:1.45}
+  .panel{background:#101620;border:1px solid #1b242e;border-radius:10px;padding:12px;margin-bottom:11px}
+  .panel h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8a95a1;margin:0 0 8px;font-weight:600}
+  .clock{font:600 30px/1.1 ui-monospace,Menlo,monospace;color:#f4f7fa}
+  .meta{color:#78838e;font-size:12px}
+  button{background:#1a2330;color:#dfe3e8;border:1px solid #2a3643;border-radius:7px;
+         padding:7px 14px;font-size:13px;cursor:pointer;margin-right:6px}
+  button:hover{background:#222e3c}
+  input[type=range]{width:100%;accent-color:#ff9d4d}
+  .ob{font-size:11.5px;padding:5px 7px;border-left:2px solid #2a3643;margin-bottom:3px;color:#8a95a1}
+  .ob.on{border-left-color:#ff9d4d;background:#17202c;color:#dfe3e8}
+  .ob b{color:#f4f7fa;font-weight:600}
+  .ob .src{color:#5f6974;font-size:10.5px}
+  .k{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .legend{font-size:11px;color:#78838e;margin-top:7px}
+</style>
+<div class="wrap">
+  <div>
+    <canvas id="c" width="900" height="560"></canvas>
+    <canvas id="tl" width="900" height="92" style="margin-top:10px"></canvas>
+  </div>
+  <div class="side">
+    <h1>Parade crowd &mdash; reconstruction</h1>
+    <p class="sub">Pacific Boulevard, Davie St &rarr; Plaza of Nations</p>
+
+    <div class="warn"><b>This is a reconstruction, not a measurement.</b> No footage covers
+      the full ninety minutes. The model joins up a handful of observed moments, each marked
+      on the timeline below. Between them it is interpolating.</div>
+
+    <div class="panel">
+      <div class="clock" id="clock">14:00</div>
+      <div class="meta" id="meta">&nbsp;</div>
+      <input type="range" id="slider" min="0" max="0" value="0" step="1">
+      <div style="margin-top:9px">
+        <button id="play">Play</button><button id="back">&minus;5</button><button id="fwd">+5</button>
+        <span class="meta" id="pos"></span>
+      </div>
+      <div class="legend">
+        <span class="k" style="background:#ff9d4d"></span>procession &nbsp;
+        <span class="k" style="background:#4d7fff"></span>crowd lining the route &nbsp;
+        <span class="k" style="background:#c86cff"></span>Plaza of Nations
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>What it is pinned to</h2>
+      <div id="obs"></div>
+    </div>
+  </div>
+</div>
+<script>
+const D = __DATA__;
+const c = document.getElementById('c'), x = c.getContext('2d');
+const tl = document.getElementById('tl'), tx = tl.getContext('2d');
+
+const all = D.route.concat(D.roads.flatMap(r => r.pts));
+const xs = all.map(p => p[0]), zs = all.map(p => p[1]);
+const PAD = 34;
+let x0 = Math.min(...xs)-20, x1 = Math.max(...xs)+20, z0 = Math.min(...zs)-20, z1 = Math.max(...zs)+20;
+const sc = Math.min((c.width-2*PAD)/(x1-x0), (c.height-2*PAD)/(z1-z0));
+const PX = (X,Z) => [PAD+(X-x0)*sc, PAD+(Z-z0)*sc];
+
+// position along the route -> map point
+function at(s){
+  for (let i=1;i<D.cum.length;i++){
+    if (D.cum[i] >= s){
+      const f = (s-D.cum[i-1])/Math.max(.001,(D.cum[i]-D.cum[i-1]));
+      return [D.route[i-1][0]+(D.route[i][0]-D.route[i-1][0])*f,
+              D.route[i-1][1]+(D.route[i][1]-D.route[i-1][1])*f];
+    }
+  }
+  return D.route[D.route.length-1];
+}
+
+let i = 0, playing = false;
+const slider = document.getElementById('slider'); slider.max = D.frames.length-1;
+
+function draw(){
+  const f = D.frames[i];
+  x.fillStyle = '#0c1016'; x.fillRect(0,0,c.width,c.height);
+
+  // streets
+  D.roads.forEach(r => {
+    x.strokeStyle = r.name ? 'rgba(130,148,166,.34)' : 'rgba(96,110,124,.18)';
+    x.lineWidth = r.name ? 2 : 1.2; x.beginPath();
+    r.pts.forEach((p,k) => { const [a,b]=PX(p[0],p[1]); k?x.lineTo(a,b):x.moveTo(a,b); });
+    x.stroke();
+  });
+
+  // the route itself
+  x.strokeStyle='rgba(180,200,220,.30)'; x.lineWidth=3; x.beginPath();
+  D.route.forEach((p,k)=>{ const [a,b]=PX(p[0],p[1]); k?x.lineTo(a,b):x.moveTo(a,b); });
+  x.stroke();
+
+  // crowd density along the route
+  x.globalCompositeOperation='lighter';
+  for (let k=0;k<D.N;k++){
+    const v = f.dens[k]; if (v < .02) continue;
+    const s = D.total*k/(D.N-1), [a,b] = PX(...at(s));
+    const t = Math.min(1,v), rad = (10 + 26*t)*Math.max(.55,sc*2.6);
+    const g = x.createRadialGradient(a,b,0,a,b,rad);
+    // blue when it is people waiting, orange as the procession passes
+    const hot = Math.min(1, Math.max(0, (v-.45)/.55));
+    const col = [77+178*hot, 127+30*hot, 255-178*hot];
+    g.addColorStop(0, `rgba(${col[0]|0},${col[1]|0},${col[2]|0},${.08+.42*t})`);
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    x.fillStyle=g; x.beginPath(); x.arc(a,b,rad,0,7); x.fill();
+  }
+  // plaza mass
+  if (f.plaza > .02){
+    const [a,b]=PX(D.plaza[0],D.plaza[1]);
+    const rad = (26+54*f.plaza)*Math.max(.55,sc*2.6);
+    const g=x.createRadialGradient(a,b,0,a,b,rad);
+    g.addColorStop(0,`rgba(200,108,255,${.10+.46*f.plaza})`);
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    x.fillStyle=g; x.beginPath(); x.arc(a,b,rad,0,7); x.fill();
+  }
+  x.globalCompositeOperation='source-over';
+
+  // ends + the window
+  const mark=(pt,label,col)=>{ const [a,b]=PX(pt[0],pt[1]);
+    x.strokeStyle=col; x.lineWidth=1.5; x.beginPath(); x.arc(a,b,5,0,7); x.stroke();
+    x.fillStyle=col; x.font='11px system-ui'; x.fillText(label,a+8,b+4); };
+  mark(D.davie,'Davie St (start)','#8a95a1');
+  mark(D.plaza,'Plaza of Nations','#c86cff');
+  mark(at(D.marinaside_s),'your window','#5fe08a');
+
+  x.fillStyle='#6d7783'; x.font='11px system-ui';
+  x.fillText('north ↑', c.width-54, 20);
+  const m100=100*sc; x.strokeStyle='#39424d'; x.lineWidth=2;
+  x.beginPath(); x.moveTo(PAD,c.height-16); x.lineTo(PAD+m100,c.height-16); x.stroke();
+  x.fillText('100 m', PAD+m100+7, c.height-12);
+
+  document.getElementById('clock').textContent = f.t;
+  document.getElementById('meta').textContent = f.front===null
+    ? 'crowd gathering — procession has not started'
+    : (f.front >= D.total ? 'procession at Plaza of Nations'
+       : `procession ${Math.round(f.front)} m along, ${Math.round(D.total-f.front)} m to go`);
+  document.getElementById('pos').textContent = `${i+1} / ${D.frames.length} min`;
+  slider.value = i;
+  drawTL();
+  document.querySelectorAll('.ob').forEach((e,k)=>{
+    const om = D.observations[k].t, cm = f.t;
+    e.classList.toggle('on', Math.abs(mins(om)-mins(cm)) <= 4);
+  });
+}
+const mins = s => +s.slice(0,2)*60 + +s.slice(3,5);
+
+function drawTL(){
+  tx.fillStyle='#0c1016'; tx.fillRect(0,0,tl.width,tl.height);
+  const L=34, R=tl.width-14, W=R-L;
+  const t0=mins(D.frames[0].t), t1=mins(D.frames[D.frames.length-1].t);
+  const X=t=>L+W*(t-t0)/(t1-t0);
+  // density heat strip: route position on y, time on x
+  for (let k=0;k<D.frames.length;k++){
+    const fr=D.frames[k], a=X(mins(fr.t)), w=Math.max(1,W/D.frames.length+1);
+    for (let j=0;j<D.N;j++){
+      const v=fr.dens[j]; if (v<.03) continue;
+      const y=16+(1-j/(D.N-1))*46, t=Math.min(1,v);
+      const hot=Math.min(1,Math.max(0,(v-.45)/.55));
+      tx.fillStyle=`rgba(${77+178*hot|0},${127+30*hot|0},${255-178*hot|0},${.10+.55*t})`;
+      tx.fillRect(a,y,w,46/D.N+1.3);
+    }
+  }
+  tx.fillStyle='#6d7783'; tx.font='10px system-ui';
+  tx.fillText('Plaza', 3, 20); tx.fillText('Davie', 3, 62);
+  for(let t=t0;t<=t1;t+=30){ const a=X(t);
+    tx.strokeStyle='rgba(255,255,255,.10)'; tx.beginPath(); tx.moveTo(a,14); tx.lineTo(a,64); tx.stroke();
+    tx.fillStyle='#6d7783'; tx.fillText(`${(t/60|0)}:${String(t%60).padStart(2,'0')}`, a-13, 78); }
+  // observation pins
+  D.observations.forEach(o=>{ const a=X(mins(o.t));
+    tx.fillStyle = o.kind==='video' ? '#ff9d4d' : o.kind==='data' ? '#5fe08a' : '#8a95a1';
+    tx.beginPath(); tx.arc(a,8,3.4,0,7); tx.fill();
+    tx.strokeStyle=tx.fillStyle; tx.globalAlpha=.4; tx.lineWidth=1;
+    tx.beginPath(); tx.moveTo(a,11); tx.lineTo(a,64); tx.stroke(); tx.globalAlpha=1; });
+  // now
+  const a=X(mins(D.frames[i].t));
+  tx.strokeStyle='#fff'; tx.lineWidth=1.6; tx.beginPath(); tx.moveTo(a,12); tx.lineTo(a,66); tx.stroke();
+}
+
+document.getElementById('obs').innerHTML = D.observations.map(o=>
+  `<div class="ob"><b>${o.t}</b> ${o.what}<br><span class="src">${o.kind} &middot; ${o.src}</span></div>`).join('');
+
+slider.oninput=()=>{i=+slider.value;draw();};
+document.getElementById('fwd').onclick=()=>{i=Math.min(D.frames.length-1,i+5);draw();};
+document.getElementById('back').onclick=()=>{i=Math.max(0,i-5);draw();};
+document.getElementById('play').onclick=function(){playing=!playing;this.textContent=playing?'Pause':'Play';};
+setInterval(()=>{ if(playing) i=(i+1)%D.frames.length; draw(); },110);
+draw();
+</script>
+"""
+
+if __name__ == '__main__':
+    main()
