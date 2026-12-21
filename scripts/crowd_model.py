@@ -33,7 +33,11 @@ toX = lambda lon: (lon - CLON) * MLON
 toZ = lambda lat: -(lat - CLAT) * MLAT
 
 DAVIE = (toX(-123.1235), toZ(49.2740))        # parade start, Davie & Pacific
-PLAZA = (toX(-123.1100), toZ(49.2748))        # Plaza of Nations
+PLAZA = (toX(-123.110901), toZ(49.274996))    # Plaza of Nations stage, given by Matt. The
+                                              # crowd massed in the car park around it, off
+                                              # the south side of Pacific Blvd -- so the route
+                                              # ending short of this point is correct, not an
+                                              # error: the road passes, the crowd turns in.
 
 # Everything the reconstruction is pinned to. `kind` drives how it is drawn on the timeline.
 OBSERVATIONS = [
