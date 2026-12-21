@@ -59,10 +59,12 @@ Kept events now live in `data/events.db`, which nothing prunes and nothing write
 slider's range is still the rolling window's on purpose — an event is reached by name, from the
 Playback section, not by scrubbing back through days of nothing.
 
-**Not yet solved: it does not deploy.** `deploy/push.sh` copies `data/*.json*` into the
-container's volume and `*.db` is gitignored, so `events.db` has no way to reach the Helsinki
-box. The parade crowd will appear on the live site — it rides in `web/static/` — but with no
-buses under it until this is wired up.
+It deploys as of 21 December. `push.sh` stages a **named list** of build-output files and copies
+them into the container's volume, and `events.db` is now on it. That list is named and not a
+wildcard for a reason the file spells out: `living.db` and `transit-log.db` accumulate *on the
+server* and are the record the deployment exists to collect, so pushing a local copy over them
+would destroy months of history. `events.db` is the exception — authored here, read-only there,
+never written to at runtime — so sending ours over theirs is right.
 
 ## The removals edit mode misses small geometry
 

@@ -74,8 +74,9 @@ own `date`/`from`/`to`/`tz`.
 Kept events go in `data/events.db`, **never `living.db`** — that one is pruned to `FRAME_HOURS`
 (48) and will quietly eat a two-day-old parade fifteen minutes after you import it. The server
 falls through to `events.db` for any block the rolling window lacks. `event-frames.mjs` is
-idempotent and prints its own undo. Both the `--shift` and the prune are written up in
-`DEV_NOTES.md`; `events.db` does **not** deploy yet.
+idempotent and prints its own undo. `push.sh` ships `events.db` into the container's volume
+along with the other build output. Both the `--shift` and the prune are written up in
+`DEV_NOTES.md`.
 
 ## Deploying
 
