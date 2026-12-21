@@ -28,6 +28,8 @@ import type { Engine } from '../engine/engine.ts';
 export interface Observation { t: string; kind: 'note' | 'video' | 'data'; what: string; src: string; s: number | null }
 export interface ParadeModel {
   title: string; date: string; tz: string; from: string; to: string; basis: string;
+  /** the window as epoch ms, which is the authority — see zoneOffsetMs */
+  fromMs?: number; toMs?: number; utcOffsetMin?: number;
   route: [number, number][]; cum: number[]; total: number; N: number;
   frames: { t: string; front: number | null; dens: number[]; plaza: number }[];
   observations: Observation[];
@@ -39,9 +41,12 @@ export interface ParadeModel {
 }
 
 /**
- * Vancouver's offset on the day in question, asked of the platform rather than assumed. The
- * parade was in December and PST is eight hours behind, but a file that carries its own date
- * and zone should not also need somebody to remember which side of the clock change it fell on.
+ * The fallback, and only the fallback. A model that carries `fromMs` is believed outright,
+ * because asking the platform turned out to be the wrong thing to do: Chrome 159 and node 22
+ * answer GMT-07:00 for America/Vancouver in December 2026 where node 24 answers GMT-08:00, and
+ * -8 is the offset the afternoon actually happened at. On the live site the -7 answer put the
+ * crowd an hour ahead of the recording it is meant to sit inside, so the street was empty under
+ * twenty thousand people and nothing in the interface could have told you why.
  */
 function zoneOffsetMs(date: string, tz: string): number {
   try {
@@ -114,9 +119,8 @@ export class Crowd {
   private async fetch() {
     const m: ParadeModel = await (await fetch(this.url)).json();
     this.model = m;
-    const off = zoneOffsetMs(m.date, m.tz);
-    this.from = Date.parse(`${m.date}T${m.from}:00Z`) - off;
-    this.to = Date.parse(`${m.date}T${m.to}:00Z`) - off;
+    if (m.fromMs && m.toMs) { this.from = m.fromMs; this.to = m.toMs; }
+    else { const off = zoneOffsetMs(m.date, m.tz); this.from = Date.parse(`${m.date}T${m.from}:00Z`) - off; this.to = Date.parse(`${m.date}T${m.to}:00Z`) - off; }
     this.dens = new Float32Array(m.N);
     this.tex = new THREE.DataTexture(this.dens, m.N, 1, THREE.RedFormat, THREE.FloatType);
     this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter; this.tex.needsUpdate = true;

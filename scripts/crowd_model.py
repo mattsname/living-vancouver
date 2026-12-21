@@ -29,7 +29,7 @@ Density is relative throughout. The one hard number we have -- twenty people det
 frame -- is a floor from a detector that cannot resolve a packed crowd, so putting absolute
 counts on this would be inventing precision.
 """
-import argparse, json, math
+import argparse, calendar, json, math
 
 CLAT, CLON = 49.2827, -123.1207
 _p = math.radians(CLAT)
@@ -82,6 +82,20 @@ OBSERVATIONS = [
 ]
 
 T0, T1, STEP = 14 * 60, 17 * 60 + 30, 1       # minutes since midnight, 1-minute steps
+
+# Vancouver's offset on 19 December 2026, stated here rather than asked of a timezone database.
+#
+# Three platforms were asked and they do not agree: Chrome 159 and node 22 in the deployed
+# container both answer GMT-07:00, node 24 on this machine answers GMT-08:00. Something in the
+# newer data has British Columbia on permanent daylight time. Whichever is right in the
+# abstract, -8 is the offset this afternoon actually happened at, and that is settled by
+# measurement rather than by tzdata: the procession passed Marinaside at an absolute 22:31Z --
+# the clip's filename plus the hour proved against the server's own recording -- and Matt puts
+# that at 14:32. 22:31Z is 14:31 at -8 and 15:31 at -7.
+#
+# So the model carries the epoch outright. A viewer whose browser believes -7 would otherwise
+# see the crowd an hour before the buses, which is exactly what the live site did.
+UTC_OFFSET_H = -8
 FRONT_START, FRONT_ARRIVE = 14 * 60 + 20, 14 * 60 + 50
 PLAZA_PEAK, PLAZA_FADE_END = 17 * 60, 17 * 60 + 30
 
@@ -259,7 +273,10 @@ def build(route_path, roads_path, plaza_path):
             'frames': frames, 'observations': obs, 'N': N,
             'areas': plaza['areas'], 'kerb': kerb, 'walk': WALK_M, 'perM2': PEAK_PER_M2,
             'from': f'{T0//60:02d}:{T0%60:02d}', 'to': f'{T1//60:02d}:{T1%60:02d}',
-            'date': '2026-12-19', 'tz': 'America/Vancouver',
+            'date': '2026-12-19', 'tz': 'America/Vancouver', 'utcOffsetMin': UTC_OFFSET_H * 60,
+            # the authority: epoch milliseconds, so no viewer's timezone database gets a vote
+            'fromMs': int(calendar.timegm((2026, 12, 19, T0 // 60 - UTC_OFFSET_H, T0 % 60, 0, 0, 0, 0))) * 1000,
+            'toMs': int(calendar.timegm((2026, 12, 19, T1 // 60 - UTC_OFFSET_H, T1 % 60, 0, 0, 0, 0))) * 1000,
             'title': 'MLS Cup parade', 'basis': 'reconstruction'}
 
 
