@@ -62,14 +62,20 @@ they must not be confused — the **crowd is a reconstruction**, the **vehicles 
 .geo/venv/bin/python tools/parade_areas.py              # OSM -> car park, plaza, kerb widths
 python3 scripts/crowd_model.py --json web/static/parade/mls-cup-2026.json
 python3 scripts/crowd_model.py                          # the same model as a standalone page
-node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db   # capture -> history frames
+# capture -> data/events.db, +1 h because the capture machine was on MST, not PST
+node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db --shift 3600
 ```
 
 `scripts/crowd_model.py` has one `build()` and two consumers, so the page and the city cannot
 drift apart. Its inputs live in the gitignored `work/crowd/`; the model it writes is committed,
 because `work/` never reaches the deploy. The crowd layer derives its window from the model's
-own `date`/`from`/`to`/`tz` — **read the parade note in `DEV_NOTES.md` before trusting the
-hour.** `event-frames.mjs` is idempotent and prints its own undo.
+own `date`/`from`/`to`/`tz`.
+
+Kept events go in `data/events.db`, **never `living.db`** — that one is pruned to `FRAME_HOURS`
+(48) and will quietly eat a two-day-old parade fifteen minutes after you import it. The server
+falls through to `events.db` for any block the rolling window lacks. `event-frames.mjs` is
+idempotent and prints its own undo. Both the `--shift` and the prune are written up in
+`DEV_NOTES.md`; `events.db` does **not** deploy yet.
 
 ## Deploying
 

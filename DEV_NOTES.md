@@ -4,49 +4,65 @@ Things that are wrong, or only half right, and were left that way on purpose. Ea
 what was observed, what is suspected, and where to start. Nothing here is a mystery nobody has
 looked at — they are all places where looking stopped before the cause was found.
 
-## The parade reconstruction may be an hour late
+## The parade capture's epochs are an hour behind the clock it was kept by
 
-**Unresolved, and Matt can settle it in one word**: the crowd model runs 14:00–17:30, and the
-evidence says it should probably be 13:00–16:30. The 3D crowd layer and the standalone page
-both take their clock from `OBSERVATIONS` in `scripts/crowd_model.py`, so a single edit there
-moves all of it; nothing else needs touching, because the renderer derives the window from the
-model's own `date`, `from`, `to` and `tz`.
+**Settled, 21 December, by Matt**: the wall clock is right — the procession passed Marinaside at
+**14:32 Vancouver** — and it is the timezone that is wrong. So `scripts/crowd_model.py` is
+correct as written, 14:00–17:30, and nothing in the model changed. What moved is the capture:
+`tools/event-frames.mjs --shift 3600` puts the recording back under the clock it was kept by
+before writing it out.
 
-**What is wrong.** The capture laptop's clock was on **MST (UTC−7)** while Vancouver was on
-**PST (UTC−8)**. Every time written as text into the event capture's `notes` is therefore an
-hour ahead of Vancouver, and those texts are what the observation list was built from. The
-`ts` column beside them is plain epoch and is not affected.
+The check that this is a correction and not a fudge to make a picture line up: unshifted, the
+capture reads 11:58–16:59 and stops **31 minutes short of the parade's own end**; shifted, it
+reads 12:58–17:59 and contains the whole of 14:00–17:30 with an hour to spare at the front. A
+recording made to cover an event covers it. Verified in the city afterwards — 118 buses at
+14:32, 125 at 17:20, where 17:20 had been empty.
 
-**Measured, 21 December:**
+### What follows, kept here because it is the evidence the shift rests on
+
+The capture machine was on **MST (UTC−7)** while Vancouver was on **PST (UTC−8)**, so every time
+it *displayed* — and wrote as text into the notes — is an hour ahead of what its epochs decode
+to in Vancouver.
 
 | | |
 |---|---|
 | `date +%Z` on this machine | `MST -0700` |
-| note `ts` 1797710332 | 19:58:52 UTC = **11:58 Vancouver** |
-| capture window by `ts` | 11:58 → 16:59 Vancouver, not 12:58 → 17:59 |
+| note `ts` 1797710332 | 19:58:52 UTC = 11:58 Vancouver, but was logged as 12:58 |
 | note at `ts` 12:33:52 | reports corridor delays "at 13:00 → 13:10 → **13:25**" |
-| own clip filename | `PXL_20261219_213119025.mp4` = 21:31:19 UTC = **13:31 Vancouver** |
-| the model puts that clip at | **14:32** |
+| own clip filename | `PXL_20261219_213119025.mp4` = 21:31:19 UTC |
+| the note derived from it | 14:31:19 "local", i.e. UTC−7 |
 
-The delay note is the clean proof: a note written at 12:33 cannot report a measurement taken at
-13:25, so its quoted times run an hour ahead of its own `ts`. Pixel filenames are UTC, so the
-clip is independent, device-stamped evidence of when the procession passed Marinaside — and it
-agrees with the `[recalled]` note at `ts` 13:30, "Crowd walks past on the Marina side". Every
-recalled note lines up with the model at exactly −60 min, right through to "all closures lifted"
-at `ts` 16:30 against the model's 17:30.
+The delay note is the thing that makes it unambiguous that two clocks are in play: a note
+written at `ts` 12:33 cannot report a measurement taken at 13:25, so its quoted times run an
+hour ahead of its own epoch column.
 
-**What argues the other way**, and why this has not simply been changed: one observation,
-14:15, is sourced to a *reference clip captioned "Plaza of Nations 2:15 pm"*. A third party's
-caption would be in Vancouver time and would not have the MST problem. It is also the one
-observation whose text — a crowd lining both sides, waiting, road still open to cars — could
-describe either side of the procession, so it is weak against the filename. And the "scheduled
-~2:00pm **local**" note has the same word "local" in it that the rest of the file gets wrong.
+**Still unexplained, and worth a look if this is ever revisited**: the Pixel filename is the one
+piece that should be independent of the laptop, and `PXL_` names are usually UTC — which would
+put that clip at 13:31 Vancouver, not 14:32. Either that convention is local time on this
+device, or the phone carried the same offset. Nothing in the repo settles it, and it does not
+change the shift, which rests on the coverage check above.
 
 **Attempted and inconclusive**: looking for the closure in the measured bus data. Corridor mean
 delay (buses within 160 m of the route) is noisy all afternoon, +1372 s at 15:55 and +936 s at
 15:10, with no single signature. Counting buses physically on the route (within 35 m) gives two
-minima, 13:00 and 14:10. Neither picks an hour. The capture is in
-`events/2026-12-19-mls-cup-parade.db`; the queries are in the commit message.
+minima. Neither picks an hour.
+
+## A rolling window will eat a kept event
+
+`living.db` is pruned to `FRAME_HOURS` (48) every fifteen minutes, which is right for "what
+happened recently" and fatal for "the afternoon of the nineteenth". The parade's frames went
+into it first, worked, were verified in the browser, and were **silently gone on the next prune
+tick** — 7,348 frames down to 163, which is what sent me looking.
+
+Kept events now live in `data/events.db`, which nothing prunes and nothing writes to at runtime;
+`/api/history/block` falls through to it for any block the rolling window does not have. The
+slider's range is still the rolling window's on purpose — an event is reached by name, from the
+Playback section, not by scrubbing back through days of nothing.
+
+**Not yet solved: it does not deploy.** `deploy/push.sh` copies `data/*.json*` into the
+container's volume and `*.db` is gitignored, so `events.db` has no way to reach the Helsinki
+box. The parade crowd will appear on the live site — it rides in `web/static/` — but with no
+buses under it until this is wired up.
 
 ## The removals edit mode misses small geometry
 

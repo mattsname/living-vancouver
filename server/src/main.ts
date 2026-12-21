@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createReadStream, readFileSync, statSync, type Stats } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { brotliCompressSync, constants, gunzipSync, gzip, gzipSync } from 'node:zlib';
@@ -28,6 +28,22 @@ const FRAME_HOURS = +(process.env.FRAME_HOURS ?? 48), EVENT_DAYS = +(process.env
 const store = new Store();
 let db: Db | null = null;
 try { db = new Db(join(DATA, 'living.db')); } catch (e) { console.error('history disabled:', e); }
+/**
+ * Kept events, in their own file because `living.db` is a rolling window and this is not.
+ *
+ * The prune below drops frames older than FRAME_HOURS, 48 by default, which is right for a
+ * recording whose job is "what happened recently" and fatal for one whose job is "the
+ * afternoon of the nineteenth". Imported into living.db, the parade survived until the next
+ * prune tick and then quietly went, fifteen minutes later. So it lives here, nothing writes to
+ * it at runtime, and `block` falls through to it for any five minutes the rolling window has
+ * forgotten or never had. The slider's range stays the rolling window's, deliberately: an event
+ * is reached by name, not by scrubbing back through days of nothing.
+ */
+let events: Db | null = null;
+if (existsSync(join(DATA, 'events.db'))) {
+  try { events = new Db(join(DATA, 'events.db')); console.log(`kept events: ${events.range().frames} frames`); }
+  catch (e) { console.error('kept events unavailable:', e); }
+}
 const registry = loadRegistry();
 const skip = (process.env.DISABLE_ADAPTERS ?? '').split(',').filter(Boolean).map((s) => new RegExp(s.trim()));
 const adapters = (await loadAdapters()).filter((a) => !skip.some((r) => r.test(a.id)));
@@ -161,7 +177,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       // whole five-minute blocks: identical for everyone, so the CDN and a small cache absorb replays
       const b = num(q.get('b'), NaN), end = (b + 1) * 300e3; if (!db || !Number.isInteger(b) || b < 5e6 || b > 2e7) return send(req, res, { error: 'bad block' }, 400);
       const closed = end < Date.now() - 20e3, k = `b${b}${closed ? '' : ':' + Math.floor(Date.now() / 15000)}`; let out = blocks.get(k);
-      if (!out) { out = await heavy.run(async () => { const hit = blocks.get(k); if (hit) return hit; const f = db!.block(b); return gz('[' + f.map((x) => `{"t":${x.t * 1000},"rows":${gunzipSync(x.body).toString()}}`).join(',') + ']', { level: 5 }); }); blocks.set(k, out); }
+      if (!out) { out = await heavy.run(async () => { const hit = blocks.get(k); if (hit) return hit; let f = db!.block(b); if (!f.length && events) f = events.block(b); return gz('[' + f.map((x) => `{"t":${x.t * 1000},"rows":${gunzipSync(x.body).toString()}}`).join(',') + ']', { level: 5 }); }); blocks.set(k, out); }
       return body(res, out, closed ? 'public, max-age=86400' : 'public, max-age=10');
     }
     case '/api/history/context': {
