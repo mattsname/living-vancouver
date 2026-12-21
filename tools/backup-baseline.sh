@@ -36,8 +36,26 @@ ssh $SSHOPTS "$HOST" export-rollups > "$TMP" || { echo "ssh/export failed; previ
 
 [ -s "$TMP" ] || { echo "backup came back empty; previous backup left untouched"; exit 1; }
 gzip -t "$TMP" || { echo "backup is not valid gzip; previous backup left untouched"; exit 1; }
+PREV=$(ls -1t "$OUT"/roll-*.sql.gz 2>/dev/null | head -1)
 mv -f "$TMP" "$F"
 # keep the last 12
 ls -1t "$OUT"/roll-*.sql.gz 2>/dev/null | tail -n +13 | xargs -r rm -f
 echo "$F  $(du -h "$F" | cut -f1)"
 gzip -dc "$F" | grep -c '^insert' | sed 's/^/  rows: /'
+
+# A backup that copies a frozen table is worse than a failed one: it reports success forever.
+# That happened -- the roll-up died on 19 December with "database or disk is full" (a 32 MB
+# tmpfs for SQLite scratch) while the raw tables kept growing, and two days of backups came
+# back byte-identical with nobody the wiser. Both checks below are cheap; neither existed.
+NEWEST=$(gzip -dc "$F" | grep "^insert into roll_sys" \
+         | sed -E "s/.*values\('([0-9-]+)'.*/\1/" | sort | tail -1)
+AGE=$(( ( $(date +%s) - $(date -j -f %Y-%m-%d "$NEWEST" +%s 2>/dev/null || echo 0) ) / 86400 ))
+echo "  newest day in backup: $NEWEST (${AGE}d old)"
+if [ "$AGE" -gt 1 ]; then
+  echo "  !! STALE: the roll-ups have not advanced in ${AGE} days."
+  echo "  !! The recorder is probably failing. Check:"
+  echo "  !!   docker logs living-vancouver-app-1 --since 24h | grep -i 'recorder roll'"
+fi
+if [ -n "$PREV" ] && [ "$PREV" != "$F" ] && cmp -s "$PREV" "$F"; then
+  echo "  !! IDENTICAL to the previous backup ($(basename "$PREV")) -- nothing new was recorded."
+fi

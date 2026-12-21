@@ -21,6 +21,13 @@ services:
       PORT: "8787"
       HOST: 0.0.0.0
       DATA_DIR: data
+      # SQLite spills GROUP BY sorts to scratch files. /tmp here is a 32 MB tmpfs (below),
+      # and the roll-up scans millions of raw rows, so it outgrew that on 19 December and
+      # failed every five minutes with "database or disk is full" while the raw tables kept
+      # growing -- the backups stayed byte-identical and nothing complained. Scratch goes on
+      # the data volume, which is the 75 GB disk. Enlarging the tmpfs instead would take the
+      # space out of mem_limit.
+      SQLITE_TMPDIR: /app/data/tmp
       TRUST_PROXY: ${TRUST_PROXY:-cloudflare}
     ports: ["127.0.0.1:8787:8787"]
     volumes:
