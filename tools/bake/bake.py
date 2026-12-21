@@ -1281,7 +1281,9 @@ def building_tile(tx, ty):
         tr = tr[np.random.default_rng((tx + 100) * 1000 + ty + 100).permutation(len(tr))]
     li = LIGHTS.get((tx, ty)); la = np.zeros((0, 4), 'i2')
     if li is not None:
-        z = height(li[:, 0], li[:, 1]); la = np.zeros((len(li), 4), 'i2'); la[:, 0] = np.round((li[:, 0] - ox) * Q); la[:, 1] = np.round(z * Q); la[:, 2] = np.round(-(li[:, 1] - on) * Q)
+        # a lamp may carry its own height (bridge cables); nan means stand it on the ground
+        z = np.where(np.isfinite(li[:, 2]), li[:, 2], height(li[:, 0], li[:, 1]))
+        la = np.zeros((len(li), 4), 'i2'); la[:, 0] = np.round((li[:, 0] - ox) * Q); la[:, 1] = np.round(z * Q); la[:, 2] = np.round(-(li[:, 1] - on) * Q)
     if len(tr) or len(la): write(f'{OUT}/t/{tx}_{ty}.bin', {}, {'t': tr if len(tr) else None, 'l': la if len(la) else None})
     keep = [t for t in tall if t[5] - t[1] > 11 or t[6] > 380]
     return (tx, ty, B.n, M.n, len(tr), len(la), keep)
@@ -1293,7 +1295,18 @@ for r in _csv.DictReader(open(GEO + '/misc/streetlights.csv', encoding='utf-8-si
         lat, lon = (float(v) for v in r['geo_point_2d'].split(','))
         x, n = fwd(lon, lat)
     except Exception: continue
-    LIGHTS[(int(x // TILE), int(n // TILE))].append((float(x), float(n)))
+    # nan height means "stand it on the ground"; a bridge supplies its own, below
+    LIGHTS[(int(x // TILE), int(n // TILE))].append((float(x), float(n), float('nan')))
+# Lamps a model carries with it -- the cable lights of a suspension bridge. The city's
+# street-lighting export covers city streets, so a provincial bridge has no lamps in it at all
+# and reads at night as a bare deck floating over the water, which is how Lions Gate looked.
+for _m in MODELS:
+    _la = _m.get('lamps')
+    if _la is None:
+        continue
+    for _x, _n, _z in _la:
+        LIGHTS[(int(_x // TILE), int(_n // TILE))].append((float(_x), float(_n), float(_z)))
+    log(f'{_m["name"]}: {len(_la)} cable lights')
 LIGHTS = {k: np.array(v) for k, v in LIGHTS.items()}
 
 # ---- street trees, by genus

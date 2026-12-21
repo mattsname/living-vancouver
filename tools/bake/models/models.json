@@ -110,7 +110,16 @@
   "material": "deckside",
   "z": "sea",
   "replaces": "Lions Gate Bridge",
-  "deck_z": 63.1
+  "deck_z": 63.1,
+  "cable_lights": {
+   "span": 473.0,
+   "tower_top": 111.0,
+   "deck_z": 63.1,
+   "offset_y": 5.6,
+   "spacing": 14.0,
+   "side_span": 190.0,
+   "anchor_z": 49.1
+  }
  },
  {
   "file": "marine-building.obj",

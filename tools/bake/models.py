@@ -78,6 +78,42 @@ def _load_obj(path):
     return np.array(V, 'f8'), np.array(F, 'i8')
 
 
+def _cable_lamps(e, ax, an, ex_, sx_, en, sn):
+    """Lamp positions along a suspension bridge's main cables, in frame metres with height.
+
+    A suspension bridge is dark at night here and reads as a bare deck floating over the water,
+    because lamps come from the city's street-lighting export and a provincial bridge is not in
+    it. Lions Gate has carried lights along its cables since 1986 and they are the thing that
+    makes it recognisable after dark.
+
+    The curve is the one build_lions_gate.py draws, not an approximation of it: a parabola
+    between the tower tops sagging to deck+4, then straight runs down to the anchorages. Keep
+    the two in step -- if the model's span, tower height or deck changes, change it here.
+    """
+    spec = e.get('cable_lights')
+    if not spec:
+        return None
+    main = float(spec['span']); top = float(spec['tower_top'])
+    low = float(spec['deck_z']) + float(spec.get('sag_above_deck', 4.0))
+    half_y = float(spec.get('offset_y', 5.6))
+    step = float(spec.get('spacing', 14.0))
+    side = float(spec.get('side_span', 0.0)); anchor_z = float(spec.get('anchor_z', low - 18.0))
+    pts = []
+    for sy in (-1.0, 1.0):
+        y = half_y * sy
+        n = max(2, int(main / step))
+        for i in range(n + 1):
+            t = i / n
+            pts.append((-main / 2 + main * t, y, top - (top - low) * (4 * t * (1 - t))))
+        if side > 0:                      # the runs down to the anchorages
+            m = max(1, int(side / step))
+            for sx in (-1.0, 1.0):
+                for i in range(1, m + 1):
+                    t = i / m
+                    pts.append((sx * (main / 2 + side * t), y, top + (anchor_z - top) * t))
+    return np.array([(ax + X * ex_ + Y * sx_, an + X * en + Y * sn, Z) for X, Y, Z in pts], 'f8')
+
+
 def load(dirpath, fwd, mat_of, sty_of, log=print):
     """Every model in the manifest, in frame metres, ready to hand to a mesh.
 
@@ -130,6 +166,7 @@ def load(dirpath, fwd, mat_of, sty_of, log=print):
             continue
         deck = e.get('deck_z')
         out.append(dict(name=e['file'], xyz=xyz, idx=F, kind=kind, mat=idx_,
+                        lamps=_cable_lamps(e, ax, an, ex_, sx_, en, sn),
                         z_mode=e.get('z', 'sea'), anchor=(ax, an),
                         replaces=(e.get('replaces') or '').strip(),
                         deck_z=(None if deck is None else float(deck)),
