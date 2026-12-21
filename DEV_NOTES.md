@@ -92,6 +92,45 @@ server* and are the record the deployment exists to collect, so pushing a local 
 would destroy months of history. `events.db` is the exception — authored here, read-only there,
 never written to at runtime — so sending ours over theirs is right.
 
+## The deployed container thinks Vancouver is UTC−7
+
+**Measured, 21 December.** Inside the running container on the Helsinki box:
+
+```
+container: 21:00Z on 19 Dec 2026 -> 14:00 America/Vancouver, offset GMT-07:00   node v22, full ICU
+this Mac:  21:00Z on 19 Dec 2026 -> 13:00 America/Vancouver, offset GMT-08:00
+```
+
+Its tzdata has Vancouver on permanent daylight time. **−8 is the right one**, and the parade
+settles it independently: the clip's true epoch is 22:31Z — its filename plus the measured hour
+— and Matt puts the procession at Marinaside at 14:32. At −8 that is 14:31. At −7 it would be
+15:31.
+
+It bit immediately. `tools/event-from-history.mjs`, run in the container, converted a window
+asked for in local time an hour early and stopped at 17:00 — **half an hour before the parade
+ended** — while reporting times that looked right, because the same wrong zone formatted the
+output. The tool takes a trailing `Z` now and the parade window is extracted in UTC.
+
+Worth knowing beyond that tool: anything server-side that formats a Vancouver wall clock is an
+hour out in that container. The browser is unaffected, and the crowd layer derives its window
+in the browser, so the live parade is correct. A viewer whose own browser carried that tzdata
+would see the crowd an hour off — the model file carries `tz` and derives the offset, so this
+is worth replacing with an explicit offset if it ever comes up.
+
+## A stale -wal will corrupt a database you replace under it
+
+`events.db-wal` and `-shm` describe the bytes that were in `events.db` a moment ago. Replace
+the database and leave them, and the next open replays one file's journal onto another:
+`SQLITE_CORRUPT: database disk image is malformed`, on a file whose sha256 matches the known
+good copy **exactly**. That is what makes it confusing — the bytes are right, the sidecars are
+not. It happened on both ends of the same deploy, 21 December.
+
+`deploy/push.sh` removes the sidecars of any `.db` it installs now. It does this only for the
+files it is replacing: `living.db`'s sidecars belong to the live recording and are never
+touched. Locally, delete `data/events.db-wal` and `-shm` after replacing `data/events.db` by
+hand, and stop any dev server first — a server holding the old database open will write them
+straight back.
+
 ## The removals edit mode missed small geometry — fixed
 
 **Observed** (16 December, by Matt): selecting works on downtown towers and does not seem to

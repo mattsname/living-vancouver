@@ -62,9 +62,16 @@ they must not be confused — the **crowd is a reconstruction**, the **vehicles 
 .geo/venv/bin/python tools/parade_areas.py              # OSM -> car park, plaza, kerb widths
 python3 scripts/crowd_model.py --json web/static/parade/mls-cup-2026.json
 python3 scripts/crowd_model.py                          # the same model as a standalone page
-# capture -> data/events.db, +1 h because the capture machine was on MST, not PST
-node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db --shift 3600
+# the replay's vehicles. Two sources; prefer the second where the history still reaches.
+node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db --shift 3600   # the capture
+node tools/event-from-history.mjs <history.db> --from 2026-12-19T21:45Z --to 2026-12-20T02:30Z
 ```
+
+The capture is a box around the route at 30 s and does not expire; the server's own rolling
+recording is the whole frame at 15 s with a clock that is right, and prunes after
+`FRAME_HOURS`. The parade uses the recording: 1,140 frames, ~1,365 entities each against the
+capture's ~249. **Pass times as UTC (`Z`)** — the deployed container's tzdata has Vancouver on
+UTC−7, which silently cut half an hour off the first attempt. See `DEV_NOTES.md`.
 
 `scripts/crowd_model.py` has one `build()` and two consumers, so the page and the city cannot
 drift apart. Its inputs live in the gitignored `work/crowd/`; the model it writes is committed,

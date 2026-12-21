@@ -42,6 +42,12 @@ ssh "$H" "cd $D && docker compose $PROFILE up -d --build --remove-orphans && doc
 # nobody asks for again.
 if [ -n "$STAGED" ]; then
   echo "installing$STAGED into the data volume"
-  ssh "$H" "cd $D && for f in$STAGED; do docker compose cp stage/\$f app:/app/data/\$f; done && rm -rf stage && docker compose restart app"
+  # The -wal and -shm beside a SQLite file belong to the bytes that were there a moment ago.
+  # Replace the database and leave them, and the next open replays a journal from a different
+  # file onto this one: "database disk image is malformed", on a file whose checksum matches the
+  # good copy exactly. That happened to events.db on both ends of this deploy. Sidecars go with
+  # the database they describe, and only for the files being replaced -- living.db's are the
+  # live recording's and are never touched here.
+  ssh "$H" "cd $D && for f in$STAGED; do docker compose cp stage/\$f app:/app/data/\$f; case \$f in *.db) docker compose exec -T app sh -c \"rm -f /app/data/\$f-wal /app/data/\$f-shm\" >/dev/null 2>&1 || true;; esac; done && rm -rf stage && docker compose restart app"
 fi
 echo "waiting for health"; ssh "$H" "cd $D && for i in \$(seq 1 24); do s=\$(docker inspect -f '{{.State.Health.Status}}' \$(docker compose ps -q app)); [ \"\$s\" = healthy ] && break; sleep 5; done; curl -fsS localhost:8787/api/health && echo"
