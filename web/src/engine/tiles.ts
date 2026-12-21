@@ -220,7 +220,9 @@ export class City {
         // one Overture footprint can be several info rows (a multipolygon is extruded part by
         // part), and they all carry the same key; the union of their boxes is the building
         const had = key && seen.has(key);
-        if (had) { const e = out.find((o) => o.key === key); e.box = [Math.min(e.box[0], a), Math.min(e.box[1], Math.min(c, d)), Math.max(e.box[2], b), Math.max(e.box[3], Math.max(c, d))]; e.top = Math.max(e.top, I[k + 5] / 4); continue; }
+        // the union has to grow downwards as well: a part sitting lower than the first one read
+        // kept the first one's base, so the hide range started above it and it stayed drawn
+        if (had) { const e = out.find((o) => o.key === key); e.box = [Math.min(e.box[0], a), Math.min(e.box[1], Math.min(c, d)), Math.max(e.box[2], b), Math.max(e.box[3], Math.max(c, d))]; e.top = Math.max(e.top, I[k + 5] / 4); e.base = Math.min(e.base, I[k + 4] / 4); continue; }
         if (key) seen.add(key);
         out.push({ key, name: t.names?.[I[k + 6]] ?? '', x: mx, z: mz, box: [a, Math.min(c, d), b, Math.max(c, d)], base: I[k + 4] / 4, top: I[k + 5] / 4 });
       }

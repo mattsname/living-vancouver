@@ -21,7 +21,14 @@ void main(){
   if(uMode>1.5&&farMasked(vL,uMaskLo)) discard;
   for(int i=0;i<${HIDE_N};i++){ if(float(i)>=uHideN) break;
     vec4 b=uHideXZ[i]; vec2 y=uHideY[i];
-    if(vW.x>=b.x&&vW.x<=b.z&&vW.z>=b.y&&vW.z<=b.w&&vW.y>=y.x-1.&&vW.y<=y.y+1.) discard; }
+    ${'' /* -5, not -1. Every building is extruded from `below` metres under its base and the
+       deepest of those is the default 4.0 in bake.py's extrude(), so a bound at base-1 left the
+       bottom 3 m of every wall drawn. On a 140 m tower that is an invisible skirt; on a 6 m
+       Coal Harbour moorage shed it is half the building, and the tool read as doing nothing.
+       Erring 1 m deeper than the geometry, to match the +1 at the top. The cost of going too
+       deep is that a neighbour sunk below this one inside the same XZ box gets clipped in the
+       preview too -- cosmetic, dev-only, and far cheaper than a removal that looks ignored. */}
+    if(vW.x>=b.x&&vW.x<=b.z&&vW.z>=b.y&&vW.z<=b.w&&vW.y>=y.x-5.&&vW.y<=y.y+1.) discard; }
   vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(cameraPosition-vW); if(dot(N,V)<0.) N=-N;
   int st=int(vA.x+.5); float r=floor(vA.y+.5)/255., H=floor(vA.z+.5); int tint=int(vA.w+.5); float r2=fract(r*7.31+.13), r3=fract(r*17.7+.41); float px=max(length(dFdx(vP)),length(dFdy(vP)));
   vec3 wall,roof; float fh=3.3, ww=2.6, wf=.46, wfh=.5; float glass=0.;

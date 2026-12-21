@@ -92,26 +92,46 @@ server* and are the record the deployment exists to collect, so pushing a local 
 would destroy months of history. `events.db` is the exception — authored here, read-only there,
 never written to at runtime — so sending ours over theirs is right.
 
-## The removals edit mode misses small geometry
+## The removals edit mode missed small geometry — fixed
 
 **Observed** (16 December, by Matt): selecting works on downtown towers and does not seem to
 work on small, low buildings — the covered moorage sheds in Coal Harbour named as the case.
 
-**Suspected**, in the order worth checking:
+**It was suspicion 1, the preview rather than the selection**, and the note that recorded that
+suspicion had the number wrong. The shader hid a fragment inside the box whose `vW.y` fell in
+`[base - 1, top + 1]`, and buildings are extruded from **`below=4.0`** metres under their base
+(`extrude()` in `tools/bake/bake.py`, the default path) — not the 3 m this note claimed. So
+3 m of skirt stayed drawn, and the fix this note proposed, `base - 4`, would have left a
+hairline. It is `base - 5` now, erring a metre deeper to match the `+1` at the top.
 
-1. **The preview, not the selection.** The shader hides a fragment when it is inside a box *and*
-   `vW.y` is within `[base - 1, top + 1]` (`uHideY` in `web/src/engine/buildings.ts`). Every
-   building is extruded from 3 m *below* its base, so the bottom 3 m of every wall is outside
-   that range and stays drawn. On a 140 m tower, 3 m of skirt left behind is invisible. On a
-   6 m shed it is half the building, and it reads as "nothing happened". The panel would still
-   be listing them correctly.
-   → Check by reading the count in the panel rather than the picture. If the count is right,
-   this is it, and the fix is to widen the lower bound to `base - 4`.
-2. **Centre-in-polygon.** `City.within` takes a building whose footprint *centre* falls inside
-   the ring. A marina shed is a few metres across, so a ring drawn to look generous on screen
-   can still fall between them.
-3. **The cap.** `HIDE_N = 48` boxes. Past that the panel lists everything but the preview only
-   hides the first 48, and the toast says so — easy to miss.
+**Why it showed on sheds and not towers**, which took a picture to see: the skirt is below the
+footprint, so on land it is underground and nobody ever sees it. The Coal Harbour sheds stand
+over *water*. Their skirt is the bit in the water under the shed, and hiding the shed left a
+hollow open-topped box floating there — unmistakably "nothing happened".
+
+**Measured** on the shed at (-406.6, -907.8), base 3.25 m, top 6.5 m, 3.3 m tall. The old bound
+is reproducible without reverting anything: pass `base + 4` to `setHidden` and `base - 5`
+behaves exactly as `base - 1` did. Old bound, the box in the water; new bound, clean water, with
+the six-storey block beside it untouched. Then 21 downtown buildings at once, 155 m and 140 m
+towers among them, hidden to bare ground with streets, trees and traffic intact and no
+neighbours clipped.
+
+**A second bug found beside it**, in `City.within` (`web/src/engine/tiles.ts`). One Overture
+footprint can be several info rows, and the merge grew the union's box and its `top` but kept
+the **first** part's `base`. A part sitting lower than the first one read therefore started
+below the hide range and stayed drawn. It takes `Math.min` of the bases now.
+
+**Still true, and still worth knowing** if this ever looks wrong again:
+
+- **Centre-in-polygon.** `City.within` takes a building whose footprint *centre* falls inside
+  the ring. A marina shed is a few metres across, so a ring drawn to look generous on screen
+  can still fall between them. Read the count in the panel, not the picture.
+- **The cap.** `HIDE_N = 48` boxes. Past that the panel lists everything but the preview only
+  hides the first 48, and the toast says so — easy to miss.
+- **Over-hiding is possible now and is the cheaper mistake.** The bound is a box, so a neighbour
+  sunk up to 5 m below this one inside the same XZ footprint is clipped in the preview too.
+  Nothing was seen doing it downtown. It is cosmetic and dev-only: the real removal happens at
+  bake time from `removals.json`, keyed by building and not by box.
 
 ## alt+drag to subtract from a selection
 
