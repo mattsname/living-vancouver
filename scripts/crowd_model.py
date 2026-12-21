@@ -73,6 +73,12 @@ OBSERVATIONS = [
          what='Bus delay in the corridor peaks at +357 s', src='transit capture'),
     dict(t='17:30', kind='note',  where=None,
          what='All closures lifted, traffic flowing normally', src='field notes'),
+    # Not a moment on the timeline -- it is the density the whole model is scaled by, and it is
+    # first-hand, so it belongs with the things the reconstruction is pinned to rather than
+    # buried in a constant. `where=None` keeps it off the route; `t` is the fullest minute.
+    dict(t='15:40', kind='note',  where=None,
+         what='Car park tight but you could still shuffle out; the square beside it less full',
+         src='Matt, who was standing in it'),
 ]
 
 T0, T1, STEP = 14 * 60, 17 * 60 + 30, 1       # minutes since midnight, 1-minute steps
@@ -143,11 +149,22 @@ def chain(segs, start, end, max_step=130.0):
 # the roadway is the only check on it.
 WALK_M = 6.0
 KERB_FALLBACK = 5.0
-# What the band's full density means, in people per square metre. Nothing measured it: the one
-# hard count is twenty people in one frame, from a detector that cannot resolve a packed crowd,
-# so it is a floor and not a count. 2.0/m2 is a standing crowd that can still shuffle, and it is
-# written down here so that a viewer counting figures in the city knows what they are counting.
+# What full density means, in people per square metre.
+#
+# 2.0/m2 is no longer a guess. Asked on 21 December to match the car park at its fullest against
+# what he could physically do in it, Matt chose "tight, but I could shuffle out if I wanted" --
+# which is the 2/m2 band: occasional contact, movement slow but possible, not the 3/m2 where you
+# only move when the crowd moves. First-hand, from someone who was standing in it, so it is in
+# OBSERVATIONS below rather than living only here.
+#
+# It is still not a count. The only hard count is twenty people in one video frame, from a
+# detector that cannot resolve a packed crowd, so that remains a floor. What changed is that the
+# density is now reported rather than assumed, and the crowd size follows from it.
 PEAK_PER_M2 = 2.0
+# The Plaza of Nations square is a separate polygon 30 m from the car park, and Matt's account
+# is that the car park filled and the square less so. Half, which is the "busy but you could
+# walk through it" band -- the one thing here still chosen rather than reported.
+SQUARE_PER_M2 = 1.0
 
 
 def build(route_path, roads_path, plaza_path):
@@ -212,9 +229,14 @@ def build(route_path, roads_path, plaza_path):
         obs.append({**o, 's': None if s is None else round(s, 1)})
 
     plaza = json.load(open(plaza_path)) if plaza_path else {'stage': list(PLAZA), 'areas': []}
+    # the car park filled and the square did not, so each polygon carries its own density
+    for o in plaza['areas']:
+        o['perM2'] = PEAK_PER_M2 if o['kind'] == 'parking' else SQUARE_PER_M2
     ground = sum(o['area'] for o in plaza['areas'])
     if ground:
         print(f'  plaza ground: {ground:,} m2 over {len(plaza["areas"])} measured polygons')
+        for o in plaza['areas']:
+            print(f'    {o["kind"]:<8} {o["area"]:>6,} m2 x {o["perM2"]}/m2 = {o["area"] * o["perM2"]:>7,.0f} people when full')
 
     # the kerb at each route point: the nearest Pacific Boulevard vertex's half-width
     samples = plaza.get('kerb') or []

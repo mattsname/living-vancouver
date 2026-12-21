@@ -30,7 +30,9 @@ export interface ParadeModel {
   title: string; date: string; tz: string; from: string; to: string; basis: string;
   route: [number, number][]; cum: number[]; total: number; N: number;
   frames: { t: string; front: number | null; dens: number[]; plaza: number }[];
-  observations: Observation[]; areas: { kind: string; name: string; area: number; ring: [number, number][] }[];
+  observations: Observation[];
+  /** each measured polygon with its own density: the car park filled, the square did not */
+  areas: { kind: string; name: string; area: number; perM2: number; ring: [number, number][] }[];
   plaza: [number, number]; davie: [number, number]; marinaside_s: number;
   /** the kerb at each route point, from the lane count on that stretch of road */
   kerb: number[]; walk: number; perM2: number;
@@ -144,11 +146,15 @@ export class Crowd {
       for (const side of [-1, 1]) { const x = cx + nx * W * side, z = cz + nz * W * side; P.push(x, h(x, z), z); S.push(m.cum[i] / m.total); L.push(side); K.push(0); B.push(m.kerb[i] / W); }
       if (i) { const o = (i - 1) * 2; I.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
     }
+    const topD = Math.max(m.perM2, ...m.areas.map((a) => a.perM2 ?? m.perM2));
     for (const area of m.areas) {
       const base = P.length / 3, ring = area.ring.slice(0, -1).length === area.ring.length - 1 ? area.ring.slice(0, -1) : area.ring;
+      // an area's share of the fullest density anywhere, so the square reads thinner than the
+      // car park on the drape as well as in the figure count
+      const share = (area.perM2 ?? m.perM2) / topD;
       let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x / ring.length; cz += z / ring.length; }
-      P.push(cx, h(cx, cz), cz); S.push(-1); L.push(0); K.push(1); B.push(0);
-      for (const [x, z] of ring) { P.push(x, h(x, z), z); S.push(-1); L.push(1); K.push(1); B.push(0); }
+      P.push(cx, h(cx, cz), cz); S.push(-1); L.push(0); K.push(1); B.push(share);
+      for (const [x, z] of ring) { P.push(x, h(x, z), z); S.push(-1); L.push(1); K.push(1); B.push(share); }
       // a fan from the centroid: both polygons here are a car park and a square, convex enough
       // that a fan tiles them, and the one check that matters -- that the fill lands on the
       // ground it was measured over -- is visible in the picture
@@ -159,23 +165,26 @@ export class Crowd {
     g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 1));
     g.setAttribute('aLat', new THREE.Float32BufferAttribute(L, 1));
     g.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1));
-    g.setAttribute('aKerb', new THREE.Float32BufferAttribute(B, 1));
+    // two meanings, one attribute: on the boulevard it is where the kerb falls across the
+    // ribbon; on a measured area it is that polygon's share of the fullest density
+    g.setAttribute('aProf', new THREE.Float32BufferAttribute(B, 1));
     g.setIndex(I);
     this.mass = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: { ...U, ...this.uni }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       vertexShader: COMMON_VERT + /* glsl */ `
-        attribute float aS, aLat, aKind, aKerb; varying float vS, vLat, vKind, vKerb; varying vec3 vW;
-        void main(){ vS=aS; vLat=aLat; vKind=aKind; vKerb=aKerb; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        attribute float aS, aLat, aKind, aProf; varying float vS, vLat, vKind, vProf; varying vec3 vW;
+        void main(){ vS=aS; vLat=aLat; vKind=aKind; vProf=aProf; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: COMMON_FRAG + DENS + /* glsl */ `
-        varying float vS, vLat, vKind, vKerb; varying vec3 vW; uniform float uAlpha, uDim;
+        varying float vS, vLat, vKind, vProf; varying vec3 vW; uniform float uAlpha, uDim;
         void main(){
           float v = densOf(vKind > .5 ? -1. : vS); if (v < .012 || uAlpha < .004) discard;
           float hot = hotOf(v), a = abs(vLat), t = min(1., v);
           // waiting, the crowd is behind the kerb; as the procession passes it fills the road
-          float walk = smoothstep(vKerb - .14, vKerb + .03, a);
-          // the plaza keeps its measured edge, softened over the last fifth so a car park full
-          // of people does not read as a shape somebody drew on the map
-          float prof = vKind > .5 ? mix(1., .5, smoothstep(.76, 1., abs(vLat))) : mix(walk, 1. - .22 * a, hot);
+          float walk = smoothstep(vProf - .14, vProf + .03, a);
+          // an area keeps its measured edge, softened over the last fifth so a car park full of
+          // people does not read as a shape somebody drew on the map, and is scaled by how full
+          // that particular polygon got -- the square beside the car park did not fill
+          float prof = vKind > .5 ? mix(1., .5, smoothstep(.76, 1., a)) * vProf : mix(walk, 1. - .22 * a, hot);
           // a crowd clumps: break the stripe up with the same noise the clouds and water use
           float clump = .62 + .62 * noise(vW.xz * .055) * (1. - hot * .45);
           // a shade off linear: the waiting crowd is genuinely thinner than the procession and
@@ -220,7 +229,7 @@ export class Crowd {
     // the plaza: rejection sampling inside the measured polygons, so the crowd stops at their edge
     let nPlaza = 0;
     for (const area of m.areas) {
-      const ring = area.ring, want = Math.round(area.area * m.perM2);
+      const ring = area.ring, want = Math.round(area.area * (area.perM2 ?? m.perM2));
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       for (let i = 0, guard = 0; i < want && guard < want * 40; guard++) {
