@@ -36,11 +36,37 @@ The delay note is the thing that makes it unambiguous that two clocks are in pla
 written at `ts` 12:33 cannot report a measurement taken at 13:25, so its quoted times run an
 hour ahead of its own epoch column.
 
-**Still unexplained, and worth a look if this is ever revisited**: the Pixel filename is the one
-piece that should be independent of the laptop, and `PXL_` names are usually UTC — which would
-put that clip at 13:31 Vancouver, not 14:32. Either that convention is local time on this
-device, or the phone carried the same offset. Nothing in the repo settles it, and it does not
-change the shift, which rests on the coverage check above.
+### Measured against ground truth, and the shift is exactly right
+
+The Helsinki box has been recording continuously on correct NTP time, and its own `living.db`
+still held 19 December when this was looked at. That is an **independent recording of the same
+afternoon, by a correctly-clocked machine** — so the capture can simply be laid over it and the
+offset read off. Done on the server, over bus positions only, at five candidate offsets:
+
+| offset | bus pairs | median error | mean |
+|---|---|---|---|
+| −2 h | 421 | 2,789 m | 3,589 m |
+| −1 h | 873 | 2,065 m | 3,046 m |
+| 0 | 1,369 | 4,606 m | 4,787 m |
+| **+1 h** | **1,466** | **0 m** | **25 m** |
+| +2 h | 1,443 | 4,576 m | 4,803 m |
+
+Median zero across 1,466 comparisons: at +1 h the imported positions are the recorded positions,
+to the five decimal places both store. Every other offset is kilometres out. So the capture's
+epochs were **an hour behind absolute time** — the laptop's clock was slow, not merely mis-zoned.
+
+That also explains why the display was right while the epochs were wrong, which had looked like
+a contradiction: a clock an hour slow, in a zone an hour ahead, shows the correct Vancouver wall
+time. The two errors cancel on screen and compound in the epoch. Matt's "the timezone is messed
+up but 14:32 is correct" is exactly that, and it is now measured rather than recalled.
+
+The Pixel filename falls out of the same arithmetic: `PXL_20261219_213119025` is an hour behind
+the true 22:31 UTC, so the phone carried the same slow clock. The earlier worry that `PXL_` names
+being UTC put the clip at 13:31 is answered — it would, if the phone had been right.
+
+**The server's own recording is gone by now**: 48-hour window. A snapshot of it was taken to
+`parade-truth.db` on the box before it rolled off. The import does not depend on it any more —
+the number above is the result — but it is the only other copy of that afternoon.
 
 **Attempted and inconclusive**: looking for the closure in the measured bus data. Corridor mean
 delay (buses within 160 m of the route) is noisy all afternoon, +1372 s at 15:55 and +936 s at

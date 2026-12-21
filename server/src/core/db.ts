@@ -10,9 +10,18 @@ export type FrameRow = [string, string, number, number, number, number, number, 
 
 export class Db {
   db: Database.Database;
-  constructor(path: string) {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-    this.db = new Database(path);
+  /**
+   * `readonly` is for a file this process did not author and must not touch -- a kept event
+   * shipped in beside the rolling recording. Opening a SQLite database is not a read: setting
+   * WAL writes, and `create table if not exists` writes. On the server the deployed file is
+   * owned by root while the app runs as node, so a normal open died on "attempt to write a
+   * readonly database" and the parade lost its buses, after a deploy that otherwise reported
+   * healthy. Read-only is the honest mode for it, and it makes the ownership moot.
+   */
+  constructor(path: string, readonly = false) {
+    if (path !== ':memory:' && !readonly) mkdirSync(dirname(path), { recursive: true });
+    this.db = new Database(path, readonly ? { readonly: true } : undefined);
+    if (readonly) { this.db.pragma('cache_size = -8000'); return; }
     this.db.pragma('journal_mode = WAL'); this.db.pragma('synchronous = NORMAL'); this.db.pragma('journal_size_limit = 16777216'); this.db.pragma('cache_size = -8000');
     this.db.exec(`
       create table if not exists frames(t integer primary key, n integer, body blob);

@@ -41,7 +41,7 @@ try { db = new Db(join(DATA, 'living.db')); } catch (e) { console.error('history
  */
 let events: Db | null = null;
 if (existsSync(join(DATA, 'events.db'))) {
-  try { events = new Db(join(DATA, 'events.db')); console.log(`kept events: ${events.range().frames} frames`); }
+  try { events = new Db(join(DATA, 'events.db'), true); console.log(`kept events: ${events.range().frames} frames`); }
   catch (e) { console.error('kept events unavailable:', e); }
 }
 const registry = loadRegistry();
