@@ -18,6 +18,8 @@ import { DisplayOptions } from './options.ts';
 
 const I = { search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4.500 4.500', layers: 'M12 4l8 4.500-8 4.500-8-4.500zM4 13l8 4.500 8-4.500', places: 'M12 21c-4-5-6-8-6-11a6 6 0 1 1 12 0c0 3-2 6-6 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4', film: 'M4 6h16v12H4zM8 6v12M16 6v12M4 12h16', pulse: 'M3 12h4l3-7 4 14 3-7h4', x: 'M6 6l12 12M18 6L6 18', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', follow: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v4M12 17v4M3 12h4M17 12h4', feed: 'M4 6h16M4 12h16M4 18h10', moon: 'M19 14a8 8 0 1 1-9-9 6.500 6.500 0 0 0 9 9z', bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.500 2h-15zM10 20.500h4', info: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 11v5M12 8v.1', cog: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5', journey: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h5a3 3 0 0 0 0-6h-3a3 3 0 0 1 0-6h6', burst: 'M12 4v3M12 17v3M4 12h3M17 12h3M6.5 6.5l2 2M15.5 15.5l2 2M17.5 6.5l-2 2M8.5 15.5l-2 2M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5' };
 export interface Poi { n: string; k: string; x: number; z: number; w: number }
+/** Three significant figures. A reconstructed crowd quoted to the person is a lie about itself. */
+const sig = (n: number) => (n < 1000 ? Math.round(n) : +n.toPrecision(3));
 type Sel = { t: 'entity'; id: string } | { t: 'event'; id: string } | { t: 'building'; id?: string; name: string; x: number; z: number; top: number; base: number } | { t: 'place'; name: string; kind: string; x: number; z: number } | { t: 'obs'; id: string };
 const BASIS: Record<string, string> = { observed: 'Observed', estimated: 'Estimated', scheduled: 'Scheduled, not confirmed', historical: 'Historical record', simulated: 'Simulated' };
 const STAT: Record<string, string> = { IN_TRANSIT_TO: 'Next stop', STOPPED_AT: 'Stopped at', INCOMING_AT: 'Arriving at' };
@@ -52,10 +54,12 @@ export class App {
     this.recon.hidden = !show; if (!show || !m) { this.reconKey = ''; return; }
     const front = c.front, where = front == null ? 'gathering, before the procession starts'
       : front >= m.total ? 'at the Plaza of Nations' : `${Math.round(front)} m along, ${Math.round(m.total - front)} m to go`;
-    const key = c.minute + '|' + where;
+    const key = c.minute + '|' + where + '|' + sig(c.count);
     if (key === this.reconKey) return; this.reconKey = key;
     this.recon.replaceChildren(
-      h('b', {}, m.title), h('span', { class: 'rc-t' }, c.minute), h('span', { class: 'rc-w' }, where),
+      h('b', {}, m.title), h('span', { class: 'rc-t' }, c.minute),
+      h('span', { class: 'rc-n', title: `${c.count.toLocaleString()} figures standing — the model's own number, not a count of the real crowd` }, sig(c.count).toLocaleString(), ' standing'),
+      h('span', { class: 'rc-w' }, where),
       h('em', {}, 'Reconstruction — nobody counted this crowd'),
       h('button', { onclick: () => this.toggle('parade') }, 'What it is pinned to'));
   }
@@ -73,8 +77,11 @@ export class App {
         h('b', {}, o.t), h('span', {}, o.what), h('em', {}, `${o.kind} · ${o.src}`)))),
       h('div', { class: 'dh' }, h('h2', {}, 'What it assumes')),
       h('dl', {}, ...([
-        this.row('How many', `${c.peak.toLocaleString()} figures at full density, one each, at ${m.perM2}/m². Nothing measured that: the only hard count is twenty people in one frame, from a detector that cannot resolve a packed crowd, so it is a floor.`),
-        this.row('Where they stand', `Between the kerb at ${m.kerb} m from the centreline and ${m.walk} m behind it, both sides. The clip shows people on the sidewalk and not in the roadway, which is the only check on those numbers.`),
+        this.row('Standing now', h('span', {}, `${sig(c.count).toLocaleString()} `, h('em', { class: 'prov-tag' }, 'the model’s number, not a count'))),
+        this.row('At its fullest', `${sig(c.peakStanding).toLocaleString()}, at ${c.peakAt}, when the plaza is full and the boulevard has long emptied. One figure each — ${c.peak.toLocaleString()} are placed in all, but they never stand at once.`),
+        this.row('What that rests on', `${m.perM2} people per m². Nothing measured that density: the only hard count is twenty people in one frame, from a detector that cannot resolve a packed crowd, so it is a floor and not a count.`),
+        this.row('If that is wrong', `The number is that density times two measured areas, so it moves with it in a straight line. At 1.5 per m² the fullest minute is ${sig((c.peakStanding / m.perM2) * 1.5).toLocaleString()}; at 3, a genuinely packed crowd, ${sig((c.peakStanding / m.perM2) * 3).toLocaleString()}.`),
+        this.row('Where they stand', `In the ${m.walk} m behind the kerb, both sides. The kerb is not one number — it comes from the lane count on each stretch of Pacific Boulevard, ${Math.min(...m.kerb)} m out where it is two lanes and ${Math.max(...m.kerb)} m where it widens to four — so the crowd lines the kerb the city actually draws. The ${m.walk} m is the assumption: the clip shows people on the sidewalk and not in the roadway, which is the only check on it.`),
         this.row('The plaza', `${m.areas.map((a) => `${a.area.toLocaleString()} m² ${a.name || a.kind}`).join(' and ')} — the car park around the stage and the square beside it, both real polygons. The crowd stops at their edge because that is where the ground stops.`),
         this.row('Pace', `${Math.round(m.total)} m from Davie Street to the Plaza of Nations in 30 minutes, set by the observed moments rather than assumed.`),
       ].filter(Boolean) as Node[])),
