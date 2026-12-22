@@ -308,15 +308,39 @@ export class App {
    * find house numbers, because nothing in the bake carries them.
    */
   findPlace(q: string) {
-    const s = q.trim().toLowerCase(); if (s.length < 2) return [];
-    const sc = (n: string) => { const t = n.toLowerCase(); return t === s ? 5 : t.startsWith(s) ? 3 : t.includes(' ' + s) ? 2 : t.includes(s) ? 1 : 0; };
+    // "777 dunsmuir st" has to find Dunsmuir Street. A house number is dropped, because nothing
+    // in the bake carries one, and the result says so rather than pretending to have placed it
+    // at the door. Street types are expanded both ways so "st", "street" and nothing at all all
+    // match, which is how people actually type an address.
+    const raw = q.trim().toLowerCase();
+    const num = /^(\d+[a-z]?)[\s,-]+(.+)$/.exec(raw);
+    const house = num ? num[1] : '';
+    let s = (num ? num[2] : raw).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+    const TYPE: Record<string, string> = { st: 'street', ave: 'avenue', av: 'avenue', rd: 'road', blvd: 'boulevard', dr: 'drive', cres: 'crescent', cr: 'crescent', pl: 'place', hwy: 'highway', ln: 'lane', ct: 'court', sq: 'square', mews: 'mews', way: 'way', tce: 'terrace' };
+    // "w georgia" is West Georgia Street; so is "west georgia". Directions lead here.
+    const DIR: Record<string, string> = { w: 'west', e: 'east', n: 'north', s: 'south', nw: 'northwest', ne: 'northeast', sw: 'southwest', se: 'southeast' };
+    const words = s.split(' ');
+    if (words.length > 1 && DIR[words[0]]) { words[0] = DIR[words[0]]; s = words.join(' '); }
+    const last = words[words.length - 1];
+    if (words.length > 1 && TYPE[last]) { words[words.length - 1] = TYPE[last]; s = words.join(' '); }
+    const bare = words.length > 1 && (TYPE[last] || Object.values(TYPE).includes(last)) ? words.slice(0, -1).join(' ') : s;
+    if (s.length < 2) return [];
+    const sc = (n: string) => {
+      const t = n.toLowerCase();
+      if (t === s) return 6; if (t.startsWith(s)) return 4;
+      if (t === bare || t.startsWith(bare + ' ')) return 3.5;
+      return t.includes(' ' + s) ? 2 : t.includes(s) ? 1 : t.includes(bare) ? 0.8 : 0;
+    };
     const out: { name: string; kind: string; lat: number; lon: number; w: number }[] = [];
     for (const p of this.poi) { const w = sc(p.n); if (w) out.push({ name: p.n, kind: p.k, lat: toLat(p.z), lon: toLon(p.x), w: w * (1 + p.w * 0.4) }); }
     for (const [n, x, z] of this.streets) { const w = sc(n); if (w) out.push({ name: n, kind: this.hoodAt(x, z) ?? 'Street', lat: toLat(z), lon: toLon(x), w: w * 0.85 }); }
     for (const d of this.hoods) { const w = sc(d.n); if (w) out.push({ name: d.n, kind: 'Neighbourhood', lat: toLat(-d.y), lon: toLon(d.x), w: w * 1.6 }); }
     for (const e of this.live.entities.values()) if (e.kind === 'station' || e.kind === 'venue') { const w = sc(e.label); if (w) out.push({ name: e.label, kind: e.kind === 'station' ? 'Station' : 'Venue', lat: e.lat, lon: e.lon, w: w * 1.8 }); }
     const seen = new Set<string>();
-    return out.sort((a, b) => b.w - a.w).filter((x) => !seen.has(x.name) && seen.add(x.name)).slice(0, 8);
+    const hits = out.sort((a, b) => b.w - a.w).filter((x) => !seen.has(x.name) && seen.add(x.name)).slice(0, 8);
+    // say what was dropped, on the result rather than in a note nobody reads
+    if (house) for (const x of hits) if (x.kind !== 'Station' && x.kind !== 'Venue') x.kind = `${x.kind} \u00b7 no number ${house}; the city data has no addresses`;
+    return hits;
   }
 
   private renderJourney() {

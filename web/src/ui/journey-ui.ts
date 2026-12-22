@@ -115,7 +115,16 @@ export class JourneyPanel {
       end('from', 'From'), end('to', 'To'),
       h('div', { class: 'chips' },
         h('button', { onclick: () => this.swap(), disabled: !this.from && !this.to }, 'Swap'),
-        ...[0, 15, 30, 60].map((m) => h('button', { class: this.arriveBy == null && this.offset === m ? 'on' : '', onclick: () => { this.arriveBy = null; this.offset = m; void this.run(); } }, m ? `+${m} min` : 'Leave now')),
+        // In arrive-by these shift the arrival, not the departure. They used to reset the mode
+        // and plan a "leave now" instead, which threw away the time you had just set -- and the
+        // whole point of the mode is that the arrival is the fixed end.
+        ...[0, 15, 30, 60].map((m) => h('button', {
+          class: (this.arriveBy == null ? this.offset === m : m === 0) ? 'on' : '',
+          onclick: () => {
+            if (this.arriveBy == null) { this.offset = m; } else if (m) { this.arriveBy = (this.arriveBy + m) % 1440; } else return;
+            void this.run();
+          },
+        }, m ? `+${m} min` : this.arriveBy == null ? 'Leave now' : 'Arrival')),
         h('button', { class: this.arriveBy != null ? 'on' : '', onclick: () => { const v = vanParts(Date.now() + 90 * 60e3); this.arriveBy = this.arriveBy == null ? v.h * 60 + v.mi : null; void this.run(); } }, 'Arrive by')),
       this.arriveBy != null ? h('div', { class: 'jarrive' },
         h('span', { class: 'jlab' }, 'By'),
