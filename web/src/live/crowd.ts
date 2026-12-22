@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COMMON_FRAG, COMMON_VERT, U } from '../engine/env.ts';
 import type { Engine } from '../engine/engine.ts';
+import { vanOffsetMin } from '../../../shared/time.ts';
 
 /**
  * The parade crowd, in the city rather than beside it.
@@ -10,8 +11,17 @@ import type { Engine } from '../engine/engine.ts';
  * page are the same number. Nothing is computed twice: the density curve is not reimplemented
  * in a shader, it is uploaded as a 90-texel strip and sampled.
  *
- * It is drawn twice over, because a crowd is two different things depending on how far away you
- * are standing:
+ * The crowd is three things that behave differently, and the distinction is the whole point of
+ * Matt's note that "the crowd looks static":
+ *
+ *   kerb    people waiting along the route, in fixed places, because that is what waiting is
+ *   mass    the body that walks behind the buses from Davie to the Plaza. These slots have no
+ *           position of their own -- each carries how far back in the body it sits, and the
+ *           shader puts it wherever the body is at the minute being drawn
+ *   plaza   the crowd that congregates in the car park, fixed again, fading in as it fills
+ *
+ * It is drawn twice over on top of that, because a crowd is two different things depending on
+ * how far away you are standing:
  *
  *   the mass    a drape over the real ground -- the boulevard's sidewalks and the car park the
  *               crowd was actually in -- lit by density. Measured on screen: at 0.6 m/pixel the
@@ -25,13 +35,21 @@ import type { Engine } from '../engine/engine.ts';
  * observed moments; `observations` travels with it so the interface can say which minutes those
  * are, and the figure density is an assumption named in the Python, not a count.
  */
+/** Samples of the route baked into a texture: 1024 over 910 m is under a metre a step. */
+const ROUTE_N = 1024;
+/** How far back a walking figure may sit, as a multiple of the body's length. */
+const TAIL = 1.2;
+const KIND_KERB = 0, KIND_PLAZA = 1, KIND_MASS = 2;
+
 export interface Observation { t: string; kind: 'note' | 'video' | 'data'; what: string; src: string; s: number | null }
 export interface ParadeModel {
   title: string; date: string; tz: string; from: string; to: string; basis: string;
   /** the window as epoch ms, which is the authority — see zoneOffsetMs */
   fromMs?: number; toMs?: number; utcOffsetMin?: number;
   route: [number, number][]; cum: number[]; total: number; N: number;
-  frames: { t: string; front: number | null; dens: number[]; plaza: number }[];
+  frames: { t: string; front: number | null; dens: number[]; still: number[]; plaza: number; amp: number; mlen: number; measured: boolean }[];
+  /** how full the kerb gets before the buses leave, relative to the body at its fullest */
+  gatherLevel: number; measured: [string, string]; stepOff: string; arrive: string;
   observations: Observation[];
   /** each measured polygon with its own density: the car park filled, the square did not */
   areas: { kind: string; name: string; area: number; perM2: number; ring: [number, number][] }[];
@@ -41,21 +59,13 @@ export interface ParadeModel {
 }
 
 /**
- * The fallback, and only the fallback. A model that carries `fromMs` is believed outright,
- * because asking the platform turned out to be the wrong thing to do: Chrome 159 and node 22
- * answer GMT-07:00 for America/Vancouver in December 2026 where node 24 answers GMT-08:00, and
- * -8 is the offset the afternoon actually happened at. On the live site the -7 answer put the
- * crowd an hour ahead of the recording it is meant to sit inside, so the street was empty under
- * twenty thousand people and nothing in the interface could have told you why.
+ * The fallback, and only the fallback: a model carrying `fromMs` is believed outright. Asking
+ * the platform is the wrong thing to do here, because the platforms disagree -- node 24 answers
+ * GMT-08:00 for December 2026 where Chrome, node 22 and this machine's own data answer
+ * GMT-07:00 -- and a fixed moment in the past has to look the same to everyone. shared/time.ts
+ * states the rule, with the evidence for it.
  */
-function zoneOffsetMs(date: string, tz: string): number {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' }).formatToParts(new Date(date + 'T12:00:00Z'));
-    const m = /GMT([+-])(\d\d):(\d\d)/.exec(parts.find((p) => p.type === 'timeZoneName')?.value ?? '');
-    if (m) return (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) * 60000;
-  } catch { /* fall through to the December offset */ }
-  return -8 * 3600e3;
-}
+function zoneOffsetMs(date: string): number { return vanOffsetMin(Date.parse(date + 'T12:00:00Z')) * 60000; }
 
 const DENS = /* glsl */ `
 uniform sampler2D uDens; uniform float uN, uPlaza;
@@ -68,6 +78,15 @@ float densAt(float u){
   return mix(a, b, f);
 }
 float densOf(float u){ return u < 0. ? uPlaza : densAt(u); }
+// The part of the crowd that is standing still. The drape draws the total; the kerb figures
+// draw only this, or the walking body would appear twice -- once on its feet and once as a
+// density sweeping over people who never move.
+uniform sampler2D uStill;
+float stillAt(float u){
+  float x = clamp(u, 0., 1.) * (uN - 1.), i = floor(x), f = x - i;
+  return mix(texture(uStill, vec2((i + .5) / uN, .5)).r,
+             texture(uStill, vec2((min(i + 1., uN - 1.) + .5) / uN, .5)).r, f);
+}
 // The same split the standalone page draws with: below .45 it is people waiting, above it the
 // procession is passing. One formula, so the two pictures agree about what is happening.
 float hotOf(float v){ return clamp((v - .45) / .55, 0., 1.); }
@@ -97,7 +116,16 @@ export class Crowd {
   private tex: THREE.DataTexture | null = null;
   private mass?: THREE.Mesh; private figs?: THREE.Mesh;
   /** where figures start giving way to the drape, and where they are gone, in metres */
-  private uni = { uDens: { value: null as THREE.Texture | null }, uN: { value: 1 }, uPlaza: { value: 0 }, uAlpha: { value: 0 }, uFig: { value: 0 }, uDim: { value: 0 }, uNear: { value: 420 }, uFar: { value: 1000 } };
+  private uni = {
+    uDens: { value: null as THREE.Texture | null }, uN: { value: 1 }, uPlaza: { value: 0 },
+    uAlpha: { value: 0 }, uFig: { value: 0 }, uDim: { value: 0 }, uNear: { value: 420 }, uFar: { value: 1000 },
+    // the route, so a walking figure can be put where the body is without the CPU touching it
+    uRoute: { value: null as THREE.Texture | null }, uRouteN: { value: ROUTE_N },
+    uStill: { value: null as THREE.Texture | null },
+    uTotal: { value: 1 }, uWalk: { value: 6 },
+    // where the body is this minute, how heavy it is and how long
+    uFront: { value: -1 }, uAmp: { value: 0 }, uMlen: { value: 150 },
+  };
   /** how many people the model puts on the ground at its peak, which is what `figs` draws */
   peak = 0;
   /**
@@ -119,7 +147,11 @@ export class Crowd {
    * the model never does that: the boulevard has emptied long before the plaza fills.
    */
   peakStanding = 0; peakAt = '';
-  private nLine = 0; private nPlaza = 0;
+  private nLine = 0; private nPlaza = 0; private nMass = 0;
+  private still: Float32Array | null = null; private stillTex: THREE.DataTexture | null = null;
+  private buses?: THREE.InstancedMesh;
+  /** true while the clock is inside the one stretch that was filmed */
+  measured = false;
 
   constructor(private en: Engine, private url = '/parade/mls-cup-2026.json') { en.scene.add(this.group); this.group.visible = false; }
 
@@ -134,17 +166,70 @@ export class Crowd {
     const m: ParadeModel = await (await fetch(this.url, { cache: 'no-cache' })).json();
     this.model = m;
     if (m.fromMs && m.toMs) { this.from = m.fromMs; this.to = m.toMs; }
-    else { const off = zoneOffsetMs(m.date, m.tz); this.from = Date.parse(`${m.date}T${m.from}:00Z`) - off; this.to = Date.parse(`${m.date}T${m.to}:00Z`) - off; }
+    else { const off = zoneOffsetMs(m.date); this.from = Date.parse(`${m.date}T${m.from}:00Z`) - off; this.to = Date.parse(`${m.date}T${m.to}:00Z`) - off; }
     this.dens = new Float32Array(m.N);
     this.tex = new THREE.DataTexture(this.dens, m.N, 1, THREE.RedFormat, THREE.FloatType);
     this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter; this.tex.needsUpdate = true;
+    this.still = new Float32Array(m.N);
+    this.stillTex = new THREE.DataTexture(this.still, m.N, 1, THREE.RedFormat, THREE.FloatType);
+    this.stillTex.minFilter = this.stillTex.magFilter = THREE.NearestFilter; this.stillTex.needsUpdate = true;
+    this.uni.uStill.value = this.stillTex;
     this.uni.uDens.value = this.tex; this.uni.uN.value = m.N;
-    this.buildMass(m); this.buildFigures(m);
+    this.uni.uTotal.value = m.total; this.uni.uWalk.value = m.walk;
+    this.buildRoute(m); this.buildMass(m); this.buildFigures(m); this.buildBuses();
     for (const fr of m.frames) {
       let band = 0; for (const d of fr.dens) band += Math.min(1, d);
       const n = (this.nLine / m.N) * band + this.nPlaza * Math.min(1, fr.plaza);
       if (n > this.peakStanding) { this.peakStanding = n; this.peakAt = fr.t; }
     }
+  }
+
+  /**
+   * The route as a texture: position and kerb at 1024 points along it, so the shader can put a
+   * walking figure on the boulevard without the CPU moving fourteen thousand of them every
+   * frame. The height is baked in from the terrain at build time for the same reason.
+   */
+  private buildRoute(m: ParadeModel) {
+    const d = new Float32Array(ROUTE_N * 4);
+    for (let i = 0; i < ROUTE_N; i++) {
+      const s = (m.total * i) / (ROUTE_N - 1), seg = locate(m.cum, s);
+      const a = m.route[seg], b = m.route[Math.min(m.route.length - 1, seg + 1)];
+      const span = Math.max(1e-6, m.cum[Math.min(m.cum.length - 1, seg + 1)] - m.cum[seg]);
+      const f = Math.min(1, (s - m.cum[seg]) / span);
+      const x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
+      d.set([x, this.en.city.height(x, z), z, m.kerb[seg]], i * 4);
+    }
+    const t = new THREE.DataTexture(d, ROUTE_N, 1, THREE.RGBAFormat, THREE.FloatType);
+    t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
+    this.uni.uRoute.value = t;
+  }
+
+  /**
+   * The two buses at the head. Matt's video has two of them carrying the players, and they are
+   * the thing the crowd is following, so the crowd reads as aimless without them. Plain blue
+   * boxes with a darker band for glazing: no markings, because none were legible and inventing
+   * livery on a real operator's vehicle is not a thing to do for decoration.
+   */
+  private buildBuses() {
+    const body = new THREE.BoxGeometry(2.55, 3.1, 12.5);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { ...U }, vertexShader: COMMON_VERT + /* glsl */ `
+        varying vec3 vW, vN, vL;
+        void main(){ vL = position; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.);
+          vW = w.xyz; vN = normalize(mat3(instanceMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: COMMON_FRAG + /* glsl */ `
+        varying vec3 vW, vN, vL;
+        void main(){
+          // a window band round the sides, and a paler roof, which is all a bus needs at this size
+          float band = step(0.2, vL.y) * step(vL.y, 1.15) * step(abs(vL.x), 1.26);
+          vec3 alb = mix(vec3(.09, .22, .52), vec3(.04, .08, .16), band);
+          if (vL.y > 1.45) alb = vec3(.74, .77, .80);
+          gl_FragColor = vec4(fog(lit(alb, normalize(vN), vW, .85), vW, cameraPosition), 1.);
+        }`,
+    });
+    this.buses = new THREE.InstancedMesh(body, mat, 2);
+    this.buses.frustumCulled = false; this.buses.visible = false; this.group.add(this.buses);
   }
 
   // ------------------------------------------------------------------ the mass
@@ -230,13 +315,23 @@ export class Crowd {
     const t0 = performance.now();
     const W = m.walk, rnd = mulberry(0x9e3779b9);
     const pos: number[] = [], inf: number[] = [];
-    const push = (x: number, z: number, u: number, r: number) => {
-      pos.push(x, this.en.city.height(x, z), z);
-      // u along the route (or -1 at the plaza), the density this one appears at, a seed, a height
+    /**
+     * A slot. `a b c` mean different things per kind, which is worth the small ugliness because
+     * it keeps one draw call for the whole crowd:
+     *   KERB, PLAZA  a b c is a world position, fixed
+     *   MASS         a is how far back in the body, b how far across the sidewalk, c which side
+     * `u` is where along the route a kerb slot stands, for reading its density; `r` is the
+     * density at which this one appears, which never changes, so a person who is standing at
+     * 14:05 is the same person standing at 14:06 rather than a reshuffle.
+     */
+    const push = (kind: number, a: number, b: number, c: number, u: number, r: number) => {
+      pos.push(a, b, c, kind);
       inf.push(u, r, rnd(), 1.54 + rnd() * 0.34);
     };
-    // lining the boulevard: both sides, between the kerb and the back of the sidewalk
-    const nLine = Math.round(m.total * 2 * W * m.perM2);
+    // 1. The kerb. People gathering and waiting, in fixed places, because that is what they
+    //    are doing. Their thresholds run over [0, gatherLevel] rather than [0, 1] so that a
+    //    quarter-full kerb needs only a quarter as many slots to draw it at the right density.
+    const nLine = Math.round(m.total * 2 * W * m.perM2 * m.gatherLevel);
     for (let i = 0; i < nLine; i++) {
       const s = rnd() * m.total, seg = locate(m.cum, s);
       const a = m.route[seg], b = m.route[Math.min(m.route.length - 1, seg + 1)];
@@ -244,9 +339,18 @@ export class Crowd {
       const dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1;
       const cx = a[0] + dx * f, cz = a[1] + dz * f, side = rnd() < 0.5 ? -1 : 1;
       const off = (m.kerb[seg] + rnd() * W) * side;
-      push(cx + (-dz / d) * off, cz + (dx / d) * off, s / m.total, rnd());
+      push(KIND_KERB, cx + (-dz / d) * off, this.en.city.height(cx, cz), cz + (dx / d) * off, s / m.total, rnd() * m.gatherLevel);
     }
-    // the plaza: rejection sampling inside the measured polygons, so the crowd stops at their edge
+    // 2. The mass that walks. These have no position of their own: a slot carries how far back
+    //    in the body it sits and which side of the road, and the shader puts it wherever the
+    //    body is at the minute being drawn. That is the whole of Matt's "the people should move
+    //    with the mass" -- the alternative, fixed slots switched on and off by a density that
+    //    sweeps past, is what made the crowd look painted on.
+    const nMass = 14000;
+    for (let i = 0; i < nMass; i++) {
+      push(KIND_MASS, rnd() * TAIL, (rnd() * 0.85 + 0.15), rnd() < 0.5 ? -1 : 1, 0, rnd());
+    }
+    // 3. The plaza: rejection sampling inside the measured polygons, so the crowd stops at their edge
     let nPlaza = 0;
     for (const area of m.areas) {
       const ring = area.ring, want = Math.round(area.area * (area.perM2 ?? m.perM2));
@@ -255,34 +359,57 @@ export class Crowd {
       for (let i = 0, guard = 0; i < want && guard < want * 40; guard++) {
         const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0);
         if (!inside(ring, x, z)) continue;
-        push(x, z, -1, rnd()); i++; nPlaza++;
+        push(KIND_PLAZA, x, this.en.city.height(x, z), z, -1, rnd()); i++; nPlaza++;
       }
     }
-    this.peak = nLine + nPlaza; this.nLine = nLine; this.nPlaza = nPlaza;
+    this.nMass = nMass;
+    this.peak = nLine + nMass + nPlaza; this.nLine = nLine; this.nPlaza = nPlaza;
 
     const q = new THREE.PlaneGeometry(1, 1);
     const g = new THREE.InstancedBufferGeometry();
     g.index = q.index; g.setAttribute('position', q.getAttribute('position'));
-    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 4));
     g.setAttribute('iInf', new THREE.InstancedBufferAttribute(new Float32Array(inf), 4));
     g.instanceCount = this.peak;
     this.figs = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: { ...U, ...this.uni }, side: THREE.DoubleSide,
       vertexShader: COMMON_VERT + DENS + /* glsl */ `
-        attribute vec3 iPos; attribute vec4 iInf; uniform float uFig;
+        attribute vec4 iPos; attribute vec4 iInf; uniform float uFig;
+        uniform sampler2D uRoute; uniform float uRouteN, uTotal, uWalk, uFront, uAmp, uMlen;
         varying vec2 vQ; varying vec3 vW; varying float vSeed, vHot;
+        /** The route, sampled. The tangent comes from the next texel along rather than from a
+         *  stored angle, because an angle cannot be interpolated across the wrap and a position
+         *  can. NEAREST at 1024 samples over 910 m is under a metre a step. */
+        vec4 routeAt(float u){ return texture(uRoute, vec2(clamp(u, 0., 1.), .5)); }
         void main(){
-          float v = densOf(iInf.x);
-          float k = uFig * figFade(distance(iPos, cameraPosition));
+          float kind = iPos.w, v, hot; vec3 base;
+          if (kind > 1.5) {
+            // walking with the body: no position of its own, only a place in the crowd
+            float s = uFront - iPos.x * uMlen;
+            if (uFront < 0. || s < 0. || s > uTotal) { gl_Position = vec4(2., 2., 2., 1.); return; }
+            // the same gaussian the model shapes the mass with, so the figures thin out towards
+            // the tail exactly as the heat does
+            v = uAmp * exp(-2. * iPos.x * iPos.x);
+            float u = s / uTotal, du = 1. / uRouteN;
+            vec4 r0 = routeAt(u), r1 = routeAt(u + du);
+            vec2 tg = normalize(r1.xz - r0.xz + vec2(1e-6));
+            float off = (r0.w + iPos.y * uWalk) * iPos.z;
+            base = vec3(r0.x - tg.y * off, r0.y, r0.z + tg.x * off);
+            hot = 1.;
+          } else {
+            v = kind > .5 ? uPlaza : stillAt(iInf.x);
+            base = iPos.xyz; hot = hotOf(v);
+          }
+          float k = uFig * figFade(distance(base, cameraPosition));
           // nothing to draw: collapse the quad to a point behind the camera rather than
           // branching the whole crowd out of the draw call
           if (v < iInf.y || k < .004) { gl_Position = vec4(2., 2., 2., 1.); return; }
-          vHot = hotOf(v); vSeed = iInf.z; vQ = position.xy;
+          vHot = hot; vSeed = iInf.z; vQ = position.xy;
           // shrinking into the ground rather than vanishing, so the far edge of the crowd is a
           // gradient and not an event
           float h = iInf.w * min(1., k * 1.6);
           vec3 right = normalize(vec3(viewMatrix[0][0], 0., viewMatrix[2][0]));
-          vec3 p = iPos + right * position.x * h * .76 + vec3(0., (position.y + .5) * h, 0.);
+          vec3 p = base + right * position.x * h * .76 + vec3(0., (position.y + .5) * h, 0.);
           vec4 w = modelMatrix * vec4(p, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: COMMON_FRAG + /* glsl */ `
@@ -317,20 +444,33 @@ export class Crowd {
   update(t: number, dt: number) {
     const want = this.on && this.covers(t) ? 1 : 0;
     if (want && !this.loading) { void this.load(); return; }
-    const m = this.model; if (!m || !this.dens) return;
+    const m = this.model; if (!m || !this.dens || !this.still) return;
     this.alpha += (want - this.alpha) * Math.min(1, dt * 3.2);
     this.group.visible = this.alpha > 0.004;
     if (!this.group.visible) { this.minute = ''; this.front = null; return; }
     // between the minute the model wrote and the next one, so a 1x scrub is not a slideshow
     const x = Math.max(0, Math.min(m.frames.length - 1.0001, (t - this.from) / 60e3));
     const i = Math.floor(x), f = x - i, a = m.frames[i], b = m.frames[Math.min(m.frames.length - 1, i + 1)];
-    for (let k = 0; k < m.N; k++) this.dens[k] = a.dens[k] + (b.dens[k] - a.dens[k]) * f;
-    this.tex!.needsUpdate = true;
+    // The drape reads the total; the kerb figures read only the part that is standing still, or
+    // the body would be drawn twice over -- once walking and once as a density sweeping past.
+    for (let k = 0; k < m.N; k++) {
+      this.dens![k] = a.dens[k] + (b.dens[k] - a.dens[k]) * f;
+      this.still![k] = a.still[k] + (b.still[k] - a.still[k]) * f;
+    }
+    this.tex!.needsUpdate = true; this.stillTex!.needsUpdate = true;
     const plaza = a.plaza + (b.plaza - a.plaza) * f;
     this.uni.uPlaza.value = plaza;
-    let band = 0; for (let k = 0; k < m.N; k++) band += Math.min(1, this.dens[k]);
-    this.count = Math.round((this.nLine / m.N) * band + this.nPlaza * Math.min(1, plaza));
+    // where the body is, interpolated, so the walk is smooth at any playback speed
+    const front = a.front == null || b.front == null ? a.front : a.front + (b.front - a.front) * f;
+    this.uni.uFront.value = front ?? -1;
+    this.uni.uAmp.value = a.amp + (b.amp - a.amp) * f;
+    this.uni.uMlen.value = a.mlen + (b.mlen - a.mlen) * f;
+    let band = 0; const still = this.still!;
+    for (let k = 0; k < m.N; k++) band += Math.min(m.gatherLevel, still[k]) / m.gatherLevel;
+    this.count = Math.round((this.nLine / m.N) * band
+      + this.nMass * massShare(this.uni.uAmp.value) + this.nPlaza * Math.min(1, plaza));
     this.uni.uAlpha.value = this.alpha;
+    this.placeBuses(front);
     // Figures come in as the camera comes down, and only then: at 3 m/pixel a person is a third
     // of a pixel and 56,000 of them are an expensive grey haze. The drape gives way on its own,
     // later threshold -- at 1 m/pixel a figure is drawn but is still only a pixel and a half, so
@@ -339,7 +479,37 @@ export class Crowd {
     this.uni.uFig.value = Math.max(0, Math.min(1, (2.3 - mpp) / 1.2)) * this.alpha;
     this.uni.uDim.value = Math.max(0, Math.min(1, (0.62 - mpp) / 0.38));
     this.minute = a.t;
-    this.front = a.front == null || b.front == null ? a.front : a.front + (b.front - a.front) * f;
+    this.front = front;
+    this.measured = a.measured && b.measured;
+  }
+
+  /**
+   * The two buses, at the head and just behind it. Only while the body is on the boulevard:
+   * once it has drained into the car park they have arrived and are parked out of the model's
+   * sight, and leaving them standing at the Plaza all afternoon would be inventing.
+   */
+  private placeBuses(front: number | null) {
+    const m = this.model, bus = this.buses; if (!m || !bus) return;
+    const on = front != null && front > 0 && this.uni.uAmp.value > 0.05;
+    bus.visible = on && this.alpha > 0.02;
+    if (!bus.visible) return;
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < 2; i++) {
+      const s = Math.max(0, Math.min(m.total, front! - i * 16));
+      const p = this.at(s), h = this.at(Math.min(m.total, s + 4));
+      q.setFromAxisAngle(up, Math.atan2(h[0] - p[0], h[1] - p[1]));
+      M.compose(new THREE.Vector3(p[0], this.en.city.height(p[0], p[1]) + 1.55, p[1]), q, new THREE.Vector3(1, 1, 1));
+      bus.setMatrixAt(i, M);
+    }
+    bus.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A point on the route, by distance along it. */
+  private at(s: number): [number, number] {
+    const m = this.model!, i = locate(m.cum, s);
+    const a = m.route[i], b = m.route[Math.min(m.route.length - 1, i + 1)];
+    const f = (s - m.cum[i]) / Math.max(1e-6, m.cum[Math.min(m.cum.length - 1, i + 1)] - m.cum[i]);
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   }
 
   /** Where the procession is now, for the camera to be sent to. */
@@ -350,6 +520,19 @@ export class Crowd {
     const f = (s - m.cum[i]) / Math.max(1e-6, m.cum[Math.min(m.cum.length - 1, i + 1)] - m.cum[i]);
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   }
+}
+
+/**
+ * What share of the walking slots are standing, at this amplitude. The shader shows a slot when
+ * `amp * exp(-2 tau^2) >= its threshold`, with tau uniform over [0, TAIL] and the threshold
+ * uniform over [0, 1], so the share is the mean of that gaussian clipped at one. Closed form
+ * would want an error function; sixteen steps is exact enough for a number quoted to three
+ * figures and costs nothing once a frame.
+ */
+function massShare(amp: number): number {
+  let s = 0; const n = 16;
+  for (let i = 0; i < n; i++) { const tau = (TAIL * (i + 0.5)) / n; s += Math.min(1, amp * Math.exp(-2 * tau * tau)); }
+  return s / n;
 }
 
 /** The segment index whose start is at or before `s`. */

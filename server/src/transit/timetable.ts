@@ -12,6 +12,7 @@
  * be able to end at one in the morning.
  */
 import { gunzipSync } from 'node:zlib';
+import { vanServiceDay } from '../../../shared/time.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -61,13 +62,7 @@ export function timetable(dir = 'data'): Timetable | null {
 
 /** Local date as YYYYMMDD, weekday Monday=0, and seconds since local midnight. */
 export function vanNow(now: number) {
-  const f = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', weekday: 'short',
-  });
-  const p: Record<string, string> = {};
-  for (const x of f.formatToParts(now)) p[x.type] = x.value;
-  return { ymd: `${p.year}${p.month}${p.day}`, dow: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday), sec: +p.hour * 3600 + +p.minute * 60 + +p.second };
+  return vanServiceDay(+now);
 }
 export const shiftYmd = (ymd: string, days: number) => {
   const d = new Date(`${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6)}T12:00:00Z`);

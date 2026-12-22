@@ -12,8 +12,15 @@ const ent = (id: string, o: Partial<Entity> = {}): Entity => ({ id, kind: 'bus',
 const evt = (id: string, o: Partial<CityEvent> = {}): CityEvent => ({ id, kind: '311', source: 's', title: id, t: 1, severity: 0, basis: 'observed', props: {}, ...o });
 
 describe('helpers', () => {
-  it('parses times in Vancouver across DST', () => {
-    expect(bostonTime('2026-11-30 19:05')).toBe(Date.parse('2026-11-30T19:05:00-08:00'));
+  // British Columbia stopped changing its clocks: the last transition is 2026-03-08 and the
+  // province has stayed on UTC-7 since. This test used to assert -08:00 for 30 November 2026,
+  // which was never checked against anything -- it matched whatever Intl said on the machine it
+  // was written on, and node 24 bundles timezone data old enough to still apply the fall-back.
+  // On the deployed server, node 22, the same assertion would have failed. The offsets now come
+  // from shared/time.ts, where the rule is written down with the evidence for it.
+  it('parses times in Vancouver, which no longer changes its clocks', () => {
+    expect(bostonTime('2025-11-30 19:05')).toBe(Date.parse('2025-11-30T19:05:00-08:00'));
+    expect(bostonTime('2026-11-30 19:05')).toBe(Date.parse('2026-11-30T19:05:00-07:00'));
     expect(bostonTime('2026-07-04T21:30:00')).toBe(Date.parse('2026-07-04T21:30:00-07:00'));
     expect(ts(1796069521)).toBe(1796069521000); expect(ts('nope')).toBeUndefined();
   });

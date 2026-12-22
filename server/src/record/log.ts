@@ -23,6 +23,7 @@
  * most of the volume savings come from: dock rows fall by about fifty times.
  */
 import Database from 'better-sqlite3';
+import { vanDayKey, vanParts } from '../../../shared/time.ts';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -273,9 +274,8 @@ const dm = (v: number | undefined) => (v == null || !Number.isFinite(v) ? null :
 function pct(sorted: number[], p: number) { return sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]) : null; }
 
 /** Local day and hour in Vancouver, which is how a timetable is read. */
-const HF = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+
 export function hourKey(t: number): { day: string; hour: number } {
-  const p: Record<string, string> = {};
-  for (const x of HF.formatToParts(t)) p[x.type] = x.value;
-  return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
+  const v = vanParts(t);
+  return { day: vanDayKey(t), hour: v.h };
 }

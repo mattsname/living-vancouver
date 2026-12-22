@@ -81,23 +81,51 @@ OBSERVATIONS = [
          src='Matt, who was standing in it'),
 ]
 
-T0, T1, STEP = 14 * 60, 17 * 60 + 30, 1       # minutes since midnight, 1-minute steps
+T0, T1, STEP = 13 * 60 + 30, 17 * 60 + 30, 1   # minutes since midnight, 1-minute steps
 
-# Vancouver's offset on 19 December 2026, stated here rather than asked of a timezone database.
+# Vancouver's offset on 19 December 2026, stated rather than looked up -- shared/time.ts carries
+# the same number and the full argument for it. British Columbia stopped changing its clocks:
+# the last transition is 2026-03-08 and the province has been on UTC-7 since.
 #
-# Three platforms were asked and they do not agree: Chrome 159 and node 22 in the deployed
-# container both answer GMT-07:00, node 24 on this machine answers GMT-08:00. Something in the
-# newer data has British Columbia on permanent daylight time. Whichever is right in the
-# abstract, -8 is the offset this afternoon actually happened at, and that is settled by
-# measurement rather than by tzdata: the procession passed Marinaside at an absolute 22:31Z --
-# the clip's filename plus the hour proved against the server's own recording -- and Matt puts
-# that at 14:32. 22:31Z is 14:31 at -8 and 15:31 at -7.
+# An earlier version of this file said -8, on the strength of an experiment that had been
+# misread. The parade capture was compared against the server's own recording and a one-hour
+# offset came out, but the file compared had already had an hour added to it, so the measurement
+# was cancelling that shift. Re-run against the raw capture it is zero. At -7 the clip's
+# filename, 21:31:19Z, is 14:31 -- which is where Matt puts the procession, with nothing
+# anywhere needing to have been wrong.
+UTC_OFFSET_H = -7
+
+# ---------------------------------------------------------------- the shape of the afternoon
 #
-# So the model carries the epoch outright. A viewer whose browser believes -7 would otherwise
-# see the crowd an hour before the buses, which is exactly what the live site did.
-UTC_OFFSET_H = -8
-FRONT_START, FRONT_ARRIVE = 14 * 60 + 20, 14 * 60 + 50
-PLAZA_PEAK, PLAZA_FADE_END = 17 * 60, 17 * 60 + 30
+# Matt's account, which is what this is a reconstruction of: a mass follows the buses from Davie
+# east along Pacific Boulevard, growing as it goes; it arrives and congregates at the Plaza of
+# Nations; that holds through the afternoon and then lets go.
+#
+# The pace is not chosen. It is pinned to the one measured thing in the whole model -- the head
+# of the parade passing Matt's window at Marinaside between 14:31 and 14:35 -- so the front
+# covers the 399 m to Marinaside in the 33 minutes to 14:33 and the remaining 511 m in the 27
+# minutes after it. That is slower at the start and faster later, which is also what a
+# procession leaving a dense start does, but the reason it is in the file is the measurement.
+GATHER_FROM = 13 * 60 + 30     # the route starts filling
+STEP_OFF = 14 * 60             # the buses leave Davie
+MARINASIDE_AT = 14 * 60 + 33   # measured: the head passes the window, 14:31-14:35
+ARRIVE = 15 * 60              # the head reaches the Plaza of Nations
+PLAZA_FULL = 15 * 60 + 40      # congregated
+PLAZA_HOLD = 17 * 60           # and holds until
+PLAZA_GONE = 17 * 60 + 30      # dispersed
+
+# The measured window, in minutes. Everything outside it is the model joining observations up.
+MEASURED = (14 * 60 + 31, 14 * 60 + 35)
+
+# How full the route is before the buses leave, relative to the mass at its fullest. A quarter:
+# enough to read as "people are waiting" from the air, well short of the body that arrives with
+# the parade. Nothing measured this -- the 14:15 reference clip shows both sides lined but gives
+# no density -- so it is a choice, and it is a visible one.
+GATHER_LEVEL = 0.25
+# How much bigger the mass is when it reaches the Plaza than when it leaves Davie.
+GROW_FROM, GROW_TO = 0.45, 1.0
+# How long the body of the crowd is behind the head, in metres, at the start and at the end.
+MASS_LEN_FROM, MASS_LEN_TO = 130.0, 320.0
 
 
 def chain(segs, start, end, max_step=130.0):
@@ -203,37 +231,69 @@ def build(route_path, roads_path, plaza_path):
     print(f'  Marinaside at {MARINASIDE:.0f} m along; Plaza at {S_PLAZA:.0f} m')
 
     def front_s(t):
-        if t <= FRONT_START: return None
-        if t >= FRONT_ARRIVE: return S_PLAZA
-        return S_PLAZA * (t - FRONT_START) / (FRONT_ARRIVE - FRONT_START)
+        """Where the head of the parade is, in metres along the route.
+
+        Two straight runs with the join at the measured moment, so the pace is set by the clip
+        of the head passing Marinaside rather than by anything chosen.
+        """
+        if t < STEP_OFF: return None
+        if t >= ARRIVE: return S_PLAZA
+        if t <= MARINASIDE_AT:
+            return MARINASIDE * (t - STEP_OFF) / (MARINASIDE_AT - STEP_OFF)
+        return MARINASIDE + (S_PLAZA - MARINASIDE) * (t - MARINASIDE_AT) / (ARRIVE - MARINASIDE_AT)
+
+    def ramp(t, a, b):
+        return 0.0 if b <= a else max(0.0, min(1.0, (t - a) / (b - a)))
 
     N = 90                                        # samples along the route
     frames = []
     for t in range(T0, T1 + 1, STEP):
         f = front_s(t)
-        dens = []
+        # how big the body behind the head is now, and how long it is: both grow on the way
+        grown = ramp(t, STEP_OFF, ARRIVE)
+        amp = GROW_FROM + (GROW_TO - GROW_FROM) * grown
+        mlen = MASS_LEN_FROM + (MASS_LEN_TO - MASS_LEN_FROM) * grown
+        # and once the head is in, the body drains off the boulevard into the car park. Without
+        # this the mass sat at the Plaza end of the road at full strength until half past five,
+        # which is the crowd arriving and then never actually going anywhere.
+        amp *= 1.0 - ramp(t, ARRIVE, PLAZA_FULL)
+        if f is None:
+            amp, mlen = 0.0, MASS_LEN_FROM
+
+        still, dens = [], []
         for k in range(N):
             s = total * k / (N - 1)
-            # lining crowd: builds 13:40-14:15, holds, decays once the front has passed
-            build = max(0.0, min(1.0, (t - (13 * 60 + 40)) / 35))
-            v = 0.42 * build
+            # People gathering along the route and waiting. Builds through the half hour before
+            # the buses leave, then thins behind the mass as it passes and takes them with it.
+            v = GATHER_LEVEL * ramp(t, GATHER_FROM, STEP_OFF)
             if f is not None and s < f:
-                gone = (f - s) / 240.0                      # decays over ~240 m behind
-                v *= max(0.18, 1 - gone)
-            # the procession itself: a bright, narrow travelling bulge
+                v *= max(0.10, 1 - (f - s) / 300.0)
+            # and the kerb empties once the parade is in: what is left is stragglers, not a line
+            v *= 1.0 - 0.8 * ramp(t, ARRIVE, PLAZA_FULL)
+            # ahead of the head the kerb stays lined until the mass gets there
+            still.append(round(v, 3))
+            # the mass itself: a body trailing the head, longer and heavier as it goes
+            m = 0.0
             if f is not None:
-                d = abs(s - f)
-                v += 1.0 * math.exp(-(d * d) / (2 * 55 * 55))
-            dens.append(round(v, 3))
-        # the plaza: fills as the front arrives and the tail drains in, holds, disperses
-        if t < FRONT_ARRIVE - 20:
-            plaza = 0.25 * max(0.0, min(1.0, (t - (13 * 60 + 40)) / 40))
-        elif t < PLAZA_PEAK:
-            plaza = min(1.0, 0.3 + 0.7 * (t - (FRONT_ARRIVE - 20)) / 70)
+                back = f - s
+                if back >= -40:                   # a little spills ahead of the buses
+                    m = amp * math.exp(-(back * back) / (2 * (mlen * 0.5) ** 2))
+            dens.append(round(v + m, 3))
+
+        # The plaza. Nothing before the head arrives; it fills as the body drains in off the
+        # boulevard, congregates, holds through the afternoon, then lets go.
+        if t < ARRIVE:
+            plaza = 0.0
+        elif t < PLAZA_FULL:
+            plaza = ramp(t, ARRIVE, PLAZA_FULL)
+        elif t < PLAZA_HOLD:
+            plaza = 1.0
         else:
-            plaza = max(0.0, 1 - (t - PLAZA_PEAK) / (PLAZA_FADE_END - PLAZA_PEAK))
+            plaza = 1.0 - ramp(t, PLAZA_HOLD, PLAZA_GONE)
         frames.append({'t': f'{t//60:02d}:{t%60:02d}', 'front': None if f is None else round(f, 1),
-                       'dens': dens, 'plaza': round(plaza, 3)})
+                       'dens': dens, 'still': still, 'plaza': round(plaza, 3),
+                       'amp': round(amp, 3), 'mlen': round(mlen, 1),
+                       'measured': MEASURED[0] <= t <= MEASURED[1]})
 
     obs = []
     for o in OBSERVATIONS:
@@ -272,6 +332,10 @@ def build(route_path, roads_path, plaza_path):
             'roads': json.load(open(roads_path)) if roads_path else [],
             'frames': frames, 'observations': obs, 'N': N,
             'areas': plaza['areas'], 'kerb': kerb, 'walk': WALK_M, 'perM2': PEAK_PER_M2,
+            # the one measured stretch, and the pace it pins
+            'measured': [f'{MEASURED[0]//60:02d}:{MEASURED[0]%60:02d}', f'{MEASURED[1]//60:02d}:{MEASURED[1]%60:02d}'],
+            'stepOff': f'{STEP_OFF//60:02d}:{STEP_OFF%60:02d}', 'arrive': f'{ARRIVE//60:02d}:{ARRIVE%60:02d}',
+            'gatherLevel': GATHER_LEVEL, 'massLen': [MASS_LEN_FROM, MASS_LEN_TO],
             'from': f'{T0//60:02d}:{T0%60:02d}', 'to': f'{T1//60:02d}:{T1%60:02d}',
             'date': '2026-12-19', 'tz': 'America/Vancouver', 'utcOffsetMin': UTC_OFFSET_H * 60,
             # the authority: epoch milliseconds, so no viewer's timezone database gets a vote

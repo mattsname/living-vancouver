@@ -7,7 +7,8 @@ import type { Fleet, Track } from '../live/fleet.ts';
 import type { World } from '../live/world.ts';
 import { iconPath } from '../live/world.ts';
 import { LAYERS, layer, layerOfEntity, layerOfEvent, saveLayers } from '../live/layers.ts';
-import { ago, dayKey, fDay, fTime, fWhen, h, safeUrl, svg } from './dom.ts';
+import { ago, dayKey, fDay, fTime, fWhen, h, safeUrl, svg, zone } from './dom.ts';
+import { vanDayLong } from '../../../shared/time.ts';
 import type { Clock } from './clock.ts';
 import type { Pose } from '../engine/camera.ts';
 import type { SelectedRoute } from '../live/route.ts';
@@ -20,6 +21,9 @@ const I = { search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4.500 4.500', l
 export interface Poi { n: string; k: string; x: number; z: number; w: number }
 /** Three significant figures. A reconstructed crowd quoted to the person is a lie about itself. */
 const sig = (n: number) => (n < 1000 ? Math.round(n) : +n.toPrecision(3));
+/** A relative level in words. The legend says activity, not people, because outside four
+ *  filmed minutes nobody counted anybody and a number invites you to believe one. */
+const ACTIVITY = (f: number) => (f < 0.02 ? 'almost no' : f < 0.12 ? 'light' : f < 0.35 ? 'building' : f < 0.7 ? 'heavy' : 'peak');
 type Sel = { t: 'entity'; id: string } | { t: 'event'; id: string } | { t: 'building'; id?: string; name: string; x: number; z: number; top: number; base: number } | { t: 'place'; name: string; kind: string; x: number; z: number } | { t: 'obs'; id: string };
 const BASIS: Record<string, string> = { observed: 'Observed', estimated: 'Estimated', scheduled: 'Scheduled, not confirmed', historical: 'Historical record', simulated: 'Simulated' };
 const STAT: Record<string, string> = { IN_TRANSIT_TO: 'Next stop', STOPPED_AT: 'Stopped at', INCOMING_AT: 'Arriving at' };
@@ -58,9 +62,12 @@ export class App {
     if (key === this.reconKey) return; this.reconKey = key;
     this.recon.replaceChildren(
       h('b', {}, m.title), h('span', { class: 'rc-t' }, c.minute),
-      h('span', { class: 'rc-n', title: `${c.count.toLocaleString()} figures standing — the model's own number, not a count of the real crowd` }, sig(c.count).toLocaleString(), ' standing'),
+      h('span', { class: 'rc-n' + (c.measured ? ' meas' : ''), title: c.measured
+        ? 'These minutes are from Matt\u2019s own video of the head of the parade'
+        : 'Relative crowd activity. Outside the filmed minutes the size of the crowd is illustrative, not counted.' },
+        c.measured ? 'filmed' : 'modelled', ' \u00b7 ', ACTIVITY(c.count / Math.max(1, c.peakStanding)), ' crowd activity'),
       h('span', { class: 'rc-w' }, where),
-      h('em', {}, 'Reconstruction — nobody counted this crowd'),
+      h('em', {}, c.measured ? 'The one stretch that was filmed' : 'Reconstruction \u2014 crowd size is illustrative'),
       h('button', { onclick: () => this.toggle('parade') }, 'What it is pinned to'));
   }
   /** The eleven moments the model rests on, and the three things it assumes between them. */
@@ -70,8 +77,9 @@ export class App {
     const mins = (s: string) => +s.slice(0, 2) * 60 + +s.slice(3, 5), nowM = c.minute ? mins(c.minute) : -1;
     this.drawer.replaceChildren(
       h('div', { class: 'dh' }, h('h2', {}, m.title), c.covers(this.clock.now()) ? null : h('button', { onclick: () => this.seekParade() }, 'Replay it')),
-      h('p', { class: 'warn' }, h('b', {}, 'This is a reconstruction, not a measurement. '),
-        'No footage covers the three and a half hours. The model joins up eleven observed moments, listed below; between them it is interpolating.'),
+      h('p', { class: 'warn' }, h('b', {}, 'Four minutes of this were filmed. The rest is a model. '),
+        `Matt's video covers ${m.measured[0]}\u2013${m.measured[1]}, the head of the parade passing his window, and that is the only stretch anybody watched. Everything else joins up the observed moments listed below. `,
+        h('b', {}, 'Crowd size outside those four minutes is illustrative'), ', not counted \u2014 the figures show relative activity and where it is, not how many people were there.'),
       h('div', { class: 'dh' }, h('h2', {}, 'What it is pinned to')),
       h('ul', { class: 'obs' }, ...m.observations.map((o) => h('li', { class: 'ob k-' + o.kind + (nowM >= 0 && Math.abs(mins(o.t) - nowM) <= 4 ? ' on' : '') },
         h('b', {}, o.t), h('span', {}, o.what), h('em', {}, `${o.kind} · ${o.src}`)))),
@@ -91,7 +99,12 @@ export class App {
   /** Put the clock where the crowd is and the camera where it can see it. */
   seekParade() {
     const c = this.hooks.crowd;
-    const go = () => { void this.clock.seek(c.from + 20 * 60e3, true); this.clock.speed = 10; this.clock.paused = false; this.en.rig.flyTo({ x: 260, z: 1010, dist: 2100, az: 300, tilt: 30 }, 4); this.say('Replaying the parade — a reconstruction'); };
+    const go = () => {
+      this.clock.window = { from: c.from, to: c.to, title: c.model?.title ?? 'Event' };
+      void this.clock.seek(c.from + 25 * 60e3, true); this.clock.speed = 10; this.clock.paused = false;
+      this.en.rig.flyTo({ x: 260, z: 1010, dist: 2100, az: 300, tilt: 30 }, 4);
+      this.say('Replaying the parade — a reconstruction');
+    };
     if (c.model) go(); else void c.load().then(go).catch(() => this.say('The parade model could not be loaded.'));
   }
   /** Solo: show one layer and flatten the city behind it, so 400 buses are findable.
@@ -116,7 +129,7 @@ export class App {
   underground(on: boolean) { this.fleet.xray = on ? 1 : 0; this.say(on ? 'Underground view' : 'Surface view'); }
   // ------------------------------------------------------------ masthead
   private renderMast() {
-    const t = this.clock.now(); this.clockEl.textContent = fTime(t); this.dateEl.textContent = new Date(t).toLocaleDateString('en-US', { timeZone: 'America/Vancouver', weekday: 'long', month: 'long', day: 'numeric' }); const w = this.clock.weather(), tide = this.live.get('tide'), p: string[] = []; if (w?.tempC != null) p.push(`${Math.round(w.tempC)}°C`); if (w?.text) p.push(String(w.text)); else if (w?.wx) p.push(w.wx); if (w?.windMps > 5) p.push(`${COMP(w.windDir ?? 0)} wind ${Math.round(w.windMps * 3.6)} km/h`); if (tide?.trend && this.clock.isLive) p.push(`tide ${tide.trend}`); this.wxEl.textContent = p.join(' · ').replace(/^(-?\d+°C) · (.)/, (_m, a, b) => `${a} · ${b.toUpperCase()}`);
+    const t = this.clock.now(); this.clockEl.textContent = fTime(t); this.clockEl.title = `${fTime(t)} ${zone(t)} · Vancouver`; this.dateEl.textContent = `${vanDayLong(t)} · ${zone(t)}`; const w = this.clock.weather(), tide = this.live.get('tide'), p: string[] = []; if (w?.tempC != null) p.push(`${Math.round(w.tempC)}°C`); if (w?.text) p.push(String(w.text)); else if (w?.wx) p.push(w.wx); if (w?.windMps > 5) p.push(`${COMP(w.windDir ?? 0)} wind ${Math.round(w.windMps * 3.6)} km/h`); if (tide?.trend && this.clock.isLive) p.push(`tide ${tide.trend}`); this.wxEl.textContent = p.join(' · ').replace(/^(-?\d+°C) · (.)/, (_m, a, b) => `${a} · ${b.toUpperCase()}`);
   }
   private renderStatus() { const hs = [...this.live.health.values()].filter((x) => x.state !== 'dormant'), bad = hs.filter((x) => x.state === 'error' || x.state === 'stale').length, s = this.status; s.className = 'status ' + (!this.live.connected ? 'off' : bad > hs.length * 0.25 ? 'warn' : 'ok'); const mv = [...this.fleet.tracks.values()].length; s.replaceChildren(h('i'), !this.live.connected ? 'Reconnecting…' : `${mv.toLocaleString()} moving · ${hs.filter((x) => x.state === 'ok').length} sources live${layer('traffic').on ? ' · street cars simulated' : ''}`); }
   // ------------------------------------------------------------ feed
@@ -303,7 +316,49 @@ export class App {
       h('div', { class: 'dh' }, h('h2', {}, 'That afternoon')),
       h('div', { class: 'chips' }, h('button', { class: this.hooks.crowd.covers(c.now()) ? 'on' : '', onclick: () => this.seekParade() }, 'MLS Cup parade, 19 Dec'), h('button', { onclick: () => this.toggle('parade') }, 'What it is')),
       h('p', { class: 'quiet' }, 'The crowd is a reconstruction. The buses, trains and ships in those minutes are the real recorded positions, where the recording reaches them.')); void c.refreshRange(); }
-  private renderBar() { const c = this.clock; this.bar.hidden = c.isLive && !c.preview && c.lightOffset == null; if (this.bar.hidden) return; if (c.isLive) { this.bar.className = 'tbar mini'; this.bar.replaceChildren(h('span', {}, 'Previewing ' + [c.preview, c.lightOffset != null ? 'light at ' + fTime(c.lightTime()) : ''].filter(Boolean).join(', ')), h('button', { onclick: () => { c.preview = null; c.setLight(null); c.fire(); } }, 'Back to now')); return; } if (this.bar.dataset.m !== 'pb' || !this.bar.querySelector('input')) { this.bar.dataset.m = 'pb'; this.bar.className = 'tbar'; const rng = h('input', { type: 'range', min: String(c.range.from), max: String(c.range.to), step: '1000', 'aria-label': 'Playback position', oninput: (e: Event) => c.seek(+(e.target as HTMLInputElement).value) }); this.bar.replaceChildren(h('button', { class: 'pp', 'aria-label': 'Play or pause', onclick: () => { c.paused = !c.paused; c.fire(); } }), rng, h('span', { class: 'pt' }), ...[1, 10, 60].map((s) => h('button', { class: 'sp', 'data-s': String(s), onclick: () => { c.speed = s; c.fire(); } }, s + '×')), h('button', { class: 'pri', onclick: () => c.goLive() }, 'Live')); } const q = (s: string) => this.bar.querySelector(s) as any; q('.pp').replaceChildren(svg(c.paused ? I.play : I.pause, 16)); q('input').value = String(c.now()); q('.pt').textContent = fWhen(c.now(), Date.now()); this.bar.querySelectorAll('.sp').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.s === String(c.speed))); }
+  private renderBar() { const c = this.clock; this.bar.hidden = c.isLive && !c.preview && c.lightOffset == null; if (this.bar.hidden) return; if (c.isLive) { this.bar.className = 'tbar mini'; this.bar.replaceChildren(h('span', {}, 'Previewing ' + [c.preview, c.lightOffset != null ? 'light at ' + fTime(c.lightTime()) : ''].filter(Boolean).join(', ')), h('button', { onclick: () => { c.preview = null; c.setLight(null); c.fire(); } }, 'Back to now')); return; }
+    const w = c.window, mode = w ? 'ev' : 'pb';
+    if (this.bar.dataset.m !== mode || !this.bar.querySelector('input')) {
+      this.bar.dataset.m = mode; this.bar.className = 'tbar';
+      const rng = h('input', { type: 'range', step: '1000', 'aria-label': 'Playback position', oninput: (e: Event) => c.seek(+(e.target as HTMLInputElement).value, true) });
+      this.bar.replaceChildren(h('button', { class: 'pp', 'aria-label': 'Play or pause', onclick: () => { c.paused = !c.paused; c.fire(); } }), rng, h('span', { class: 'pt' }), ...[1, 10, 60].map((s) => h('button', { class: 'sp', 'data-s': String(s), onclick: () => { c.speed = s; c.fire(); } }, s + '×')), h('button', { class: 'pri', onclick: () => c.goLive() }, 'Live'));
+      if (w) this.bar.insertBefore(h('canvas', { class: 'evtl', width: 900, height: 20, 'aria-label': 'Which minutes are measured' }) as HTMLCanvasElement, this.bar.querySelector('.pt'));
+    }
+    const q = (s: string) => this.bar.querySelector(s) as any;
+    q('.pp').replaceChildren(svg(c.paused ? I.play : I.pause, 16));
+    const lo = w ? w.from : c.range.from, hi = w ? w.to : c.range.to;
+    q('input').min = String(lo); q('input').max = String(hi); q('input').value = String(c.now());
+    // the zone beside the time, every time: the hour here has been wrong twice and both times
+    // it was because nobody had to say which clock they meant
+    q('.pt').textContent = `${fWhen(c.now(), w ? w.from : Date.now())} ${zone(c.now())}`;
+    this.bar.querySelectorAll('.sp').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.s === String(c.speed)));
+    if (w) this.drawEventTimeline(q('.evtl'), lo, hi, c.now());
+  }
+  /**
+   * The strip under the slider, which says which minutes are measured and which are a model.
+   * Four hours of reconstruction with four minutes of film in the middle of it should not look
+   * like one even stretch of knowledge, and a legend is easy to not read; this is in the way.
+   */
+  private drawEventTimeline(cv: HTMLCanvasElement | null, lo: number, hi: number, now: number) {
+    const c = this.hooks.crowd, m = c.model; if (!cv || !m) return;
+    const g = cv.getContext('2d'); if (!g) return;
+    const W = cv.width, H = cv.height, X = (t: number) => ((t - lo) / Math.max(1, hi - lo)) * W;
+    g.clearRect(0, 0, W, H);
+    // modelled: a hatch, so it reads as "worked out" rather than as a solid fact
+    g.fillStyle = 'rgba(242,238,229,.10)'; g.fillRect(0, 7, W, 6);
+    g.strokeStyle = 'rgba(242,238,229,.16)'; g.lineWidth = 1;
+    for (let x = -H; x < W; x += 6) { g.beginPath(); g.moveTo(x, 13); g.lineTo(x + 6, 7); g.stroke(); }
+    // measured: solid, and wide enough to see, with its own tick marks either end
+    const minute = (s: string) => lo + ((+s.slice(0, 2) * 60 + +s.slice(3, 5)) - (+m.from.slice(0, 2) * 60 + +m.from.slice(3, 5))) * 60e3;
+    const a = X(minute(m.measured[0])), b = Math.max(X(minute(m.measured[1])), a + 2.5);
+    g.fillStyle = '#9fdcae'; g.fillRect(a, 5, b - a, 10);
+    g.fillStyle = 'rgba(242,238,229,.46)'; g.font = '9px system-ui';
+    g.fillText('modelled', 4, 5); g.textAlign = 'right'; g.fillText('modelled', W - 4, 5); g.textAlign = 'left';
+    g.fillStyle = '#9fdcae'; g.fillText('filmed', Math.min(W - 40, b + 4), 5);
+    // and where the clock is
+    g.fillStyle = '#fff'; g.fillRect(Math.max(0, X(now) - 1), 2, 2, 16);
+  }
+
   // ------------------------------------------------------------ sources
   private srcQ = '';
   private async renderSources() {

@@ -15,7 +15,7 @@
  * The parade fell in a gap. The rolling recording stops at 19 December 03:33 and picks up again
  * whenever the server was next started, so scrubbing to two in the afternoon showed a crowd on
  * an empty street. Everything needed to fill it was already captured -- 148,729 rows over 603
- * polls, every thirty seconds from 12:58 to 17:59 -- just in the other shape.
+ * polls, every thirty seconds from 13:58 to 18:59 -- just in the other shape.
  *
  * Nothing here invents a position. `raw` is the entity the server already had, so the heading,
  * speed and label written out are the ones that were recorded; what this does is re-shape and
@@ -29,20 +29,22 @@
  * pruned and nothing writes to it at runtime; the server falls through to it for any block the
  * rolling window does not have.
  *
- * `--shift` moves every frame along the time axis, and the parade needs it. The capture machine
- * was running on UTC-7 while Vancouver was on UTC-8, so the wall clock it showed -- and wrote
- * into the notes, and which Matt confirms is the right one, the procession passing Marinaside
- * at 14:32 -- is an hour ahead of what its epochs decode to in Vancouver. `--shift 3600` puts
- * the recording back under the clock it was kept by.
+ * `--shift` moves every frame along the time axis. **The parade does not need it.** It was once
+ * used with 3600 here, on the strength of an experiment that had been misread: the capture was
+ * compared against the server's own recording of the same afternoon and a one-hour offset came
+ * out, but the file being compared had already had an hour added to it, so the measurement was
+ * cancelling that shift rather than finding one. Re-run against the raw capture the answer is
+ * zero -- median 0 m over 1,001 buses, against 4.6 km at plus or minus an hour.
  *
- * It is not a fudge to make a picture line up, and there is a check that says so: unshifted the
- * capture reads 11:58-16:59 and stops 31 minutes short of the parade's end; shifted it reads
- * 12:58-17:59 and contains the whole of 14:00-17:30 with an hour to spare at the front. A
- * recording made to cover an event covers it.
+ * The capture's clock was right all along, which two other things agree with: its `ts` stamps
+ * sit a median of 49 s from TransLink's own feed timestamps inside `raw`, and an hour-slow
+ * machine would show about -3600 there. The flag stays because some other capture may need it,
+ * and because a tool that can only be right by accident is worse than one that asks.
  */
 import Database from 'better-sqlite3';
 import { gzipSync } from 'node:zlib';
 import { existsSync } from 'node:fs';
+import { vanClock24, vanDayKey, vanZone } from '../shared/time.ts';
 
 const args = process.argv.slice(2);
 const src = args.find((a) => !a.startsWith('--'));
@@ -79,7 +81,9 @@ for (const { ts, raw } of rows) {
 }
 
 const ts = [...frames.keys()].sort((a, b) => a - b);
-const when = (s) => new Date(s * 1000).toLocaleString('en-CA', { timeZone: 'America/Vancouver', hour12: false });
+// through shared/time.ts, not the platform: node 24 and node 22 disagree about this
+// city by an hour, and a tool that prints the wrong one sends you looking in the wrong place
+const when = (s) => `${vanDayKey(s * 1000)} ${vanClock24(s * 1000)} ${vanZone(s * 1000)}`;
 console.log(`${rows.length.toLocaleString()} rows -> ${ts.length} frames, ${when(ts[0])} to ${when(ts.at(-1))}`
   + (shift ? `  (shifted ${shift > 0 ? '+' : ''}${shift / 3600} h)` : ''));
 console.log(`  ${skipped.toLocaleString()} rows were not a moving kind, ${broken} would not parse`);

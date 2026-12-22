@@ -1,4 +1,5 @@
 import { defineAdapter, ts, plain, redact } from '../../core/adapter.ts';
+import { vanClock, vanDay } from '../../../../shared/time.ts';
 import { inBounds, type CityEvent } from '../../../../shared/model.ts';
 
 const ZONES = 'MAZ005,MAZ006,MAZ007,MAZ013,MAZ014,MAZ015,MAZ016,MAZ018,MAZ019,MAC009,MAC017,MAC021,MAC023,MAC025,ANZ230,ANZ231,ANZ251';
@@ -35,7 +36,7 @@ const alerts = defineAdapter({
   },
 });
 const sentence = (s: string) => s[0] + s.slice(1).toLowerCase();
-const clock = (t: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Vancouver', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(t);
+const clock = (t: number) => `${vanDay(t).split(',')[0]} ${vanClock(t)}`;
 
 /** NWS local storm reports: snow totals, wind damage, flooding seen by spotters. */
 const lsr = defineAdapter({

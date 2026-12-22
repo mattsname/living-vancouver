@@ -25,6 +25,7 @@
  * a window against the same hours on other days. If nothing has been recorded it says so.
  */
 import type { TransitLog } from '../record/log.ts';
+import { vanDayKey, vanParts } from '../../../shared/time.ts';
 import { connections, timetable, vanNow } from './timetable.ts';
 import { shapes } from './shapes.ts';
 
@@ -299,10 +300,5 @@ export function measure(log: TransitLog | null, fromMs: number, toMs: number): M
       : `Normal is the median of the same hour on the other ${days - 1} recorded days.`,
   };
 }
-const SF = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
-function stamp(t: number) {
-  const p: Record<string, string> = {};
-  for (const x of SF.formatToParts(t)) p[x.type] = x.value;
-  return `${p.year}-${p.month}-${p.day}${p.hour}`;
-}
-export { vanNow };
+
+function stamp(t: number) { return `${vanDayKey(t)}${String(vanParts(t).h).padStart(2, '0')}`; }

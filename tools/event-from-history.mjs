@@ -9,15 +9,17 @@
  * `tools/event-capture.py`. This one is better when it is available, and for the parade it was:
  *
  *                              coverage              entities per frame   cadence
- *   the laptop's capture       12:58-17:59           ~249, a box round     30 s
+ *   the laptop's capture       13:58-18:59           ~249, a box round     30 s
  *                                                    the route
- *   the server's own record    13:49-19:29           ~1,370, the whole     15 s
+ *   the server's own record    14:45-19:29           ~1,365, the whole     15 s
  *                                                    frame
  *
  * The capture was aimed at Pacific Boulevard -- 49.255-49.300N, -123.155 to -123.085W -- so it
  * has the parade and nothing else in the city. The server was recording everything, all the
- * time, on a machine whose clock is right. For a replay the server's record wins on every axis
- * except the fields the frame format drops anyway, and it needs no `--shift`.
+ * time. The server's record is richer, but it starts at 14:45 and the replay wants 13:30, so
+ * the parade uses the capture: fewer vehicles, and all four hours of them. Mixing the two was
+ * considered and dropped -- the vehicle population would jump mid-replay for no reason a viewer
+ * could see.
  *
  * The catch is that it is rolling: FRAME_HOURS is 48, so this only works if somebody reaches
  * the history before it prunes. For the parade that was two days and about an hour of margin.
@@ -25,6 +27,7 @@
  */
 import Database from 'better-sqlite3';
 import { existsSync, mkdirSync } from 'node:fs';
+import { vanClock24, vanDayKey, vanTime, vanZone } from '../shared/time.ts';
 import { dirname } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -41,27 +44,22 @@ if (!existsSync(src)) { console.error(`no such database: ${src}`); process.exit(
  * A wall-clock string -> epoch seconds. A trailing `Z` means it is already UTC and the zone is
  * not consulted at all, which is the form to use when it matters.
  *
- * It matters because the platform can be wrong. Run inside the deployed container, Node reports
- * `GMT-07:00` for America/Vancouver in December 2026; on the machine this was written on, and
- * in the truth established by the parade's own measurements, it is `GMT-08:00`. The container's
- * tzdata has Vancouver on permanent daylight time. A window asked for in local time therefore
- * came out an hour early and stopped half an hour before the parade did, which is the kind of
- * mistake that looks like data simply not existing.
+ * It matters because the runtimes disagree: node 24 answers GMT-08:00 for December 2026 where
+ * node 22, Chrome and this machine's own tzdata answer GMT-07:00. Local times here go through
+ * shared/time.ts, which states the rule rather than looking it up, so the tool gives the same
+ * answer wherever it runs. `Z` skips the question entirely and is the form to prefer.
  */
 function at(local) {
   const u = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)Z$/.exec(local);
   if (u) return Math.round(Date.UTC(+u[1], +u[2] - 1, +u[3], +u[4], +u[5]) / 1000);
   const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)$/.exec(local);
   if (!m) { console.error(`bad time: ${local} (want 2026-12-19T13:49, or 2026-12-19T21:45Z for UTC)`); process.exit(2); }
-  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' }).formatToParts(new Date(guess));
-  const o = /GMT([+-])(\d\d):(\d\d)/.exec(parts.find((p) => p.type === 'timeZoneName')?.value ?? '');
-  const off = o ? (o[1] === '-' ? -1 : 1) * (+o[2] * 60 + +o[3]) * 60000 : 0;
-  return Math.round((guess - off) / 1000);
+  return Math.round(vanTime(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 1000);
 }
 
 const a = at(from), b = at(to);
-const when = (s) => new Date(s * 1000).toLocaleString('en-CA', { timeZone: tz, hour12: false });
+// through shared/time.ts, not the platform -- see the note in that file
+const when = (s) => `${vanDayKey(s * 1000)} ${vanClock24(s * 1000)} ${vanZone(s * 1000)}`;
 const db = new Database(src, { readonly: true });
 const rows = db.prepare('select t, n, body from frames where t between ? and ? order by t').all(a, b);
 if (!rows.length) {

@@ -4,74 +4,53 @@ Things that are wrong, or only half right, and were left that way on purpose. Ea
 what was observed, what is suspected, and where to start. Nothing here is a mystery nobody has
 looked at — they are all places where looking stopped before the cause was found.
 
-## The parade capture's epochs are an hour behind the clock it was kept by
+## The parade's hour: what was wrong, and what it actually was
 
-**Settled, 21 December, by Matt**: the wall clock is right — the procession passed Marinaside at
-**14:32 Vancouver** — and it is the timezone that is wrong. So `scripts/crowd_model.py` is
-correct as written, 14:00–17:30, and nothing in the model changed. What moved is the capture:
-`tools/event-frames.mjs --shift 3600` puts the recording back under the clock it was kept by
-before writing it out.
+**Settled 22 December, and the earlier version of this note was wrong.** Vancouver is on
+**UTC−7** and has been since 8 March 2026: British Columbia stopped changing its clocks, and the
+fall-back that would have happened on 2 November never did. `shared/time.ts` states the rule;
+`tests/time.test.ts` pins it.
 
-The check that this is a correction and not a fudge to make a picture line up: unshifted, the
-capture reads 11:58–16:59 and stops **31 minutes short of the parade's own end**; shifted, it
-reads 12:58–17:59 and contains the whole of 14:00–17:30 with an hour to spare at the front. A
-recording made to cover an event covers it. Verified in the city afterwards — 118 buses at
-14:32, 125 at 17:20, where 17:20 had been empty.
+**The capture's clock was always right.** `--shift 3600` should never have been applied.
 
-### What follows, kept here because it is the evidence the shift rests on
+### How the mistake happened, because it is instructive
 
-The capture machine was on **MST (UTC−7)** while Vancouver was on **PST (UTC−8)**, so every time
-it *displayed* — and wrote as text into the notes — is an hour ahead of what its epochs decode
-to in Vancouver.
+The capture was compared against the Helsinki server's own recording of the same afternoon at
+five candidate offsets, and +1 h came out with a median of 0 m. That looked decisive. It was
+measuring the wrong thing: **the file being compared had already had an hour added to it**, so
+the experiment was cancelling my own shift and reporting it as a discovery. Re-run against the
+raw capture:
 
-| | |
+| offset | bus pairs | median error |
+|---|---|---|
+| −1 h | 944 | 4,575 m |
+| **0** | **1,001** | **0 m** |
+| +1 h | 966 | 4,599 m |
+
+Two independent things agree. The capture's `ts` stamps sit a **median 49 s** from TransLink's
+own feed timestamps carried inside `raw` — an hour-slow machine would read about −3600 there.
+And at −7 the clip's filename, `PXL_20261219_213119025` = 21:31:19Z, is **14:31**, which is
+where Matt puts the procession. Nothing anywhere had to be wrong.
+
+The lesson worth keeping: *an experiment run on a corrected artefact measures the correction.*
+Compare against the rawest thing available, every time.
+
+## The runtimes disagree about this city by an hour
+
+| | America/Vancouver, December 2026 |
 |---|---|
-| `date +%Z` on this machine | `MST -0700` |
-| note `ts` 1797710332 | 19:58:52 UTC = 11:58 Vancouver, but was logged as 12:58 |
-| note at `ts` 12:33:52 | reports corridor delays "at 13:00 → 13:10 → **13:25**" |
-| own clip filename | `PXL_20261219_213119025.mp4` = 21:31:19 UTC |
-| the note derived from it | 14:31:19 "local", i.e. UTC−7 |
+| Chrome 159, node 22, this machine's system tzdata | **GMT−07:00** |
+| node 24, with older data bundled in its ICU | GMT−08:00 |
 
-The delay note is the thing that makes it unambiguous that two clocks are in play: a note
-written at `ts` 12:33 cannot report a measurement taken at 13:25, so its quoted times run an
-hour ahead of its own epoch column.
+So the deployed server and the dev laptop formatted the same instant an hour apart, and an
+existing test asserted the node-24 answer — it passed locally and would have failed in
+production. Everything that shows or computes a Vancouver time now goes through
+`shared/time.ts`, which states the rule instead of asking: `web/src/ui/dom.ts` for the page, and
+the service-day and label formatters in `server/src/`. The parade model carries `fromMs`
+outright so no viewer's browser gets a vote on a fixed moment in the past.
 
-### Measured against ground truth, and the shift is exactly right
-
-The Helsinki box has been recording continuously on correct NTP time, and its own `living.db`
-still held 19 December when this was looked at. That is an **independent recording of the same
-afternoon, by a correctly-clocked machine** — so the capture can simply be laid over it and the
-offset read off. Done on the server, over bus positions only, at five candidate offsets:
-
-| offset | bus pairs | median error | mean |
-|---|---|---|---|
-| −2 h | 421 | 2,789 m | 3,589 m |
-| −1 h | 873 | 2,065 m | 3,046 m |
-| 0 | 1,369 | 4,606 m | 4,787 m |
-| **+1 h** | **1,466** | **0 m** | **25 m** |
-| +2 h | 1,443 | 4,576 m | 4,803 m |
-
-Median zero across 1,466 comparisons: at +1 h the imported positions are the recorded positions,
-to the five decimal places both store. Every other offset is kilometres out. So the capture's
-epochs were **an hour behind absolute time** — the laptop's clock was slow, not merely mis-zoned.
-
-That also explains why the display was right while the epochs were wrong, which had looked like
-a contradiction: a clock an hour slow, in a zone an hour ahead, shows the correct Vancouver wall
-time. The two errors cancel on screen and compound in the epoch. Matt's "the timezone is messed
-up but 14:32 is correct" is exactly that, and it is now measured rather than recalled.
-
-The Pixel filename falls out of the same arithmetic: `PXL_20261219_213119025` is an hour behind
-the true 22:31 UTC, so the phone carried the same slow clock. The earlier worry that `PXL_` names
-being UTC put the clip at 13:31 is answered — it would, if the phone had been right.
-
-**The server's own recording is gone by now**: 48-hour window. A snapshot of it was taken to
-`parade-truth.db` on the box before it rolled off. The import does not depend on it any more —
-the number above is the result — but it is the only other copy of that afternoon.
-
-**Attempted and inconclusive**: looking for the closure in the measured bus data. Corridor mean
-delay (buses within 160 m of the route) is noisy all afternoon, +1372 s at 15:55 and +936 s at
-15:10, with no single signature. Counting buses physically on the route (within 35 m) gives two
-minima. Neither picks an hour.
+**Every time on the page carries its zone now** (`UTC−7`), which is the cheap part of the fix
+and the one that would have caught this in the first week.
 
 ## A rolling window will eat a kept event
 
@@ -91,37 +70,6 @@ wildcard for a reason the file spells out: `living.db` and `transit-log.db` accu
 server* and are the record the deployment exists to collect, so pushing a local copy over them
 would destroy months of history. `events.db` is the exception — authored here, read-only there,
 never written to at runtime — so sending ours over theirs is right.
-
-## The deployed container thinks Vancouver is UTC−7
-
-**Measured, 21 December.** Inside the running container on the Helsinki box:
-
-```
-container: 21:00Z on 19 Dec 2026 -> 14:00 America/Vancouver, offset GMT-07:00   node v22, full ICU
-this Mac:  21:00Z on 19 Dec 2026 -> 13:00 America/Vancouver, offset GMT-08:00
-```
-
-Its tzdata has Vancouver on permanent daylight time. **−8 is the right one**, and the parade
-settles it independently: the clip's true epoch is 22:31Z — its filename plus the measured hour
-— and Matt puts the procession at Marinaside at 14:32. At −8 that is 14:31. At −7 it would be
-15:31.
-
-It bit immediately. `tools/event-from-history.mjs`, run in the container, converted a window
-asked for in local time an hour early and stopped at 17:00 — **half an hour before the parade
-ended** — while reporting times that looked right, because the same wrong zone formatted the
-output. The tool takes a trailing `Z` now and the parade window is extracted in UTC.
-
-**It is not only the container, and the first version of this note was wrong about that.**
-Chrome 159 answers GMT−07:00 too. The crowd layer derived its window in the browser, so the
-live site placed the crowd at 21:00Z where the recording it sits inside starts at 21:45Z — the
-parade played out an hour before its own buses, on a street with nobody driving on it. The
-model carries `fromMs` and `toMs` outright now and the renderer believes them, so no viewer's
-timezone database gets a vote. `zoneOffsetMs` survives only as a fallback.
-
-Worth knowing beyond that: anything server-side that formats a Vancouver wall clock is an hour
-out in that container, and a wall clock in general is a rendering of an instant rather than the
-instant itself. The frames, the measurements and the model window are all epochs; the strings
-are for reading.
 
 ## A stale -wal will corrupt a database you replace under it
 

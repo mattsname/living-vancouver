@@ -1,4 +1,5 @@
 import type { CityEvent, Entity, EnvReading, Basis } from '../../../shared/model.ts';
+import { vanOffsetMin } from '../../../shared/time.ts';
 
 export interface FetchOpts {
   headers?: Record<string, string>;
@@ -88,15 +89,9 @@ export function bostonTime(s: string): number | undefined {
   for (let i = 0; i < 2; i++) guess = utc - bostonOffsetMs(guess);
   return guess;
 }
-const fmt = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Vancouver', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit',
-});
-export function bostonOffsetMs(t: number): number {
-  const p: Record<string, string> = {};
-  for (const { type, value } of fmt.formatToParts(new Date(t))) p[type] = value;
-  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(t / 1000) * 1000;
-}
+/** Vancouver's offset, from the rule in shared/time.ts rather than from the platform. The name
+ *  is upstream's and is left alone; everything it is asked about is this city. */
+export function bostonOffsetMs(t: number): number { return vanOffsetMin(t) * 60000; }
 /** YYYY-MM-DD in Boston. */
 export function bostonDate(t = Date.now()): string {
   return new Date(t + bostonOffsetMs(t)).toISOString().slice(0, 10);

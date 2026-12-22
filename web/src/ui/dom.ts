@@ -1,3 +1,4 @@
+import { vanClock, vanDay, vanDayKey, vanHour } from '../../../shared/time.ts';
 /** Tiny hyperscript. All text goes through textContent, so feed data can never become markup. */
 type Kid = Node | string | number | null | undefined | false;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...kids: (Kid | Kid[])[]): HTMLElementTagNameMap[K] {
@@ -5,11 +6,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c)); return e;
 }
 export function svg(path: string, size = 18, extra = ''): SVGSVGElement { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', String(size)); s.setAttribute('height', String(size)); s.setAttribute('aria-hidden', 'true'); if (extra) s.setAttribute('class', extra); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', path); s.append(p); return s; }
-const TZ = 'America/Vancouver';
-export const fTime = (t: number) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
-export const fDay = (t: number) => new Date(t).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' });
-export const dayKey = (t: number) => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ });
+// Every clock on this page comes from shared/time.ts and none of them asks the browser what
+// America/Vancouver means, because the browsers do not agree: Chrome 159 and node 22 say UTC-7
+// for December 2026, node 24 says UTC-8. The rule is written down there instead, with the
+// evidence. `zone` is for putting beside a time so a reader never has to guess which clock.
+export { vanZone as zone } from '../../../shared/time.ts';
+export const fTime = vanClock;
+export const fDay = vanDay;
+export const dayKey = vanDayKey;
 export const fWhen = (t: number, now = Date.now()) => (dayKey(t) === dayKey(now) ? fTime(t) : `${fDay(t)}, ${fTime(t)}`);
 export function ago(ms: number): string { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 129600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`; }
-export const hourIn = (t: number) => { const p = new Date(t).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).split(':'); return (+p[0] % 24) + +p[1] / 60; };
+/** Hours since Vancouver midnight. This one drives the sun, not a caption. */
+export const hourIn = vanHour;
 export const safeUrl = (u: unknown) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : undefined);

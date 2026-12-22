@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { vanServiceDay } from '../../../../shared/time.ts';
 import { join } from 'node:path';
 import { defineAdapter } from '../../core/adapter.ts';
 import { inBounds, type Entity, type EntityKind } from '../../../../shared/model.ts';
@@ -20,16 +21,7 @@ function load(): Doc | null {
 }
 
 /** Local date as YYYYMMDD, weekday Monday=0, and seconds since local midnight. */
-function vanNow(now: number) {
-  const f = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', weekday: 'short',
-  });
-  const p: Record<string, string> = {};
-  for (const x of f.formatToParts(now)) p[x.type] = x.value;
-  const dow = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday);
-  return { ymd: `${p.year}${p.month}${p.day}`, dow, sec: +p.hour * 3600 + +p.minute * 60 + +p.second };
-}
+const vanNow = (now: number) => vanServiceDay(now);
 const shift = (ymd: string, days: number) => {
   const d = new Date(`${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6)}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

@@ -62,16 +62,17 @@ they must not be confused — the **crowd is a reconstruction**, the **vehicles 
 .geo/venv/bin/python tools/parade_areas.py              # OSM -> car park, plaza, kerb widths
 python3 scripts/crowd_model.py --json web/static/parade/mls-cup-2026.json
 python3 scripts/crowd_model.py                          # the same model as a standalone page
-# the replay's vehicles. Two sources; prefer the second where the history still reaches.
-node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db --shift 3600   # the capture
-node tools/event-from-history.mjs <history.db> --from 2026-12-19T21:45Z --to 2026-12-20T02:30Z
+# the replay's vehicles. No --shift: the capture's clock was right. Give times as UTC.
+node tools/event-frames.mjs events/2026-12-19-mls-cup-parade.db --db /tmp/cap.db
+node tools/event-from-history.mjs /tmp/cap.db --from 2026-12-19T20:30Z --to 2026-12-20T00:30Z
 ```
 
 The capture is a box around the route at 30 s and does not expire; the server's own rolling
-recording is the whole frame at 15 s with a clock that is right, and prunes after
-`FRAME_HOURS`. The parade uses the recording: 1,140 frames, ~1,365 entities each against the
-capture's ~249. **Pass times as UTC (`Z`)** — the deployed container's tzdata has Vancouver on
-UTC−7, which silently cut half an hour off the first attempt. See `DEV_NOTES.md`.
+recording is the whole frame at 15 s but prunes after `FRAME_HOURS` and only reaches back to
+14:45. The parade uses the capture, which covers all four hours. **Pass times as UTC (`Z`)**,
+and read `shared/time.ts` before touching any clock here — Vancouver is UTC−7 year-round now
+and the runtimes disagree about it. `DEV_NOTES.md` has the whole story, including the
+measurement I got backwards.
 
 `scripts/crowd_model.py` has one `build()` and two consumers, so the page and the city cannot
 drift apart. Its inputs live in the gitignored `work/crowd/`; the model it writes is committed,
