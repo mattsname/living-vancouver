@@ -333,7 +333,9 @@ export class App {
     };
     const out: { name: string; kind: string; lat: number; lon: number; w: number }[] = [];
     for (const p of this.poi) { const w = sc(p.n); if (w) out.push({ name: p.n, kind: p.k, lat: toLat(p.z), lon: toLon(p.x), w: w * (1 + p.w * 0.4) }); }
-    for (const [n, x, z] of this.streets) { const w = sc(n); if (w) out.push({ name: n, kind: this.hoodAt(x, z) ?? 'Street', lat: toLat(z), lon: toLon(x), w: w * 0.85 }); }
+    // a query with a house number in it is an address, so streets outrank the bridge and the
+    // park that happen to share the name
+    for (const [n, x, z] of this.streets) { const w = sc(n); if (w) out.push({ name: n, kind: this.hoodAt(x, z) ?? 'Street', lat: toLat(z), lon: toLon(x), w: w * (house ? 1.6 : 0.95) }); }
     for (const d of this.hoods) { const w = sc(d.n); if (w) out.push({ name: d.n, kind: 'Neighbourhood', lat: toLat(-d.y), lon: toLon(d.x), w: w * 1.6 }); }
     for (const e of this.live.entities.values()) if (e.kind === 'station' || e.kind === 'venue') { const w = sc(e.label); if (w) out.push({ name: e.label, kind: e.kind === 'station' ? 'Station' : 'Venue', lat: e.lat, lon: e.lon, w: w * 1.8 }); }
     const seen = new Set<string>();

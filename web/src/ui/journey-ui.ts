@@ -100,7 +100,7 @@ export class JourneyPanel {
           p
             ? h('button', { class: 'jpick', onclick: () => { if (which === 'from') this.from = null; else this.to = null; this.line.pins(this.from, this.to); this.doc = null; this.line.clear(); this.onChange(); } }, p.name)
             : h('input', { class: 'jsearch', type: 'search', value: typed, placeholder: this.picking === which ? 'or click the map\u2026' : 'Type a place, or click the map',
-                'aria-label': label, autocomplete: 'off', spellcheck: false,
+                'aria-label': label, autocomplete: 'off', spellcheck: false, 'data-jfocus': which,
                 oninput: (e: Event) => { this.q[which] = (e.target as HTMLInputElement).value; this.onChange(); } }),
           hits.length ? h('ul', { class: 'jhits' }, ...hits.map((x) => h('li', {}, h('button', {
             onclick: () => this.place(which, { name: x.name, lat: x.lat, lon: x.lon }) },
@@ -128,7 +128,7 @@ export class JourneyPanel {
         h('button', { class: this.arriveBy != null ? 'on' : '', onclick: () => { const v = vanParts(Date.now() + 90 * 60e3); this.arriveBy = this.arriveBy == null ? v.h * 60 + v.mi : null; void this.run(); } }, 'Arrive by')),
       this.arriveBy != null ? h('div', { class: 'jarrive' },
         h('span', { class: 'jlab' }, 'By'),
-        h('input', { type: 'time', value: hhmm(this.arriveBy), 'aria-label': 'Arrive by',
+        h('input', { type: 'time', value: hhmm(this.arriveBy), 'aria-label': 'Arrive by', 'data-jfocus': 'by',
           oninput: (e: Event) => { const [a, b] = (e.target as HTMLInputElement).value.split(':').map(Number); if (Number.isFinite(a)) { this.arriveBy = a * 60 + (b || 0); void this.run(); } } }),
         h('em', {}, zone(Date.now()))) : null,
       h('p', { class: 'quiet' }, this.picking ? 'Click anywhere on the city to set that end.'
@@ -154,7 +154,19 @@ export class JourneyPanel {
           c.source === 'measured' ? 'Measured: ' : 'Placeholder model: ', c.note, '.',
           c.source === 'measured' ? '' : ' It will become a measured one on its own as the recorder fills up.'));
     }
+    // The whole panel is rebuilt on every change, including every keystroke, and
+    // replaceChildren detaches the input being typed into -- which blurs it, so the next letter
+    // reaches the window and is read as a shortcut. Typing "Dunsmuir" toggled the underground
+    // view on the u and swung the camera north on the n. Note who had focus and where the caret
+    // was, and put it back.
+    const live = document.activeElement as HTMLInputElement | null;
+    const key = live?.dataset?.jfocus;
+    const caret = key ? live!.selectionStart : null;
     el.replaceChildren(...(kids.filter(Boolean) as Node[]));
+    if (key) {
+      const back = el.querySelector(`[data-jfocus="${key}"]`) as HTMLInputElement | null;
+      if (back) { back.focus(); if (caret != null) try { back.setSelectionRange(caret, caret); } catch { /* not a text input */ } }
+    }
   }
 
   private legRow(l: JourneyLeg, select: (id: string) => void) {
