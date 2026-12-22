@@ -16,14 +16,42 @@ export class Clock {
   lightTime() { const n = this.now(); return this.lightOffset == null ? n : n + (this.lightOffset - hourIn(n)) * 3600e3; }
   lightHour() { return this.lightOffset ?? hourIn(this.now()); }
   setLight(h: number | null) { this.lightOffset = h; this.fire(); }
-  async refreshRange() { try { this.range = await (await fetch('/api/history/range')).json(); } catch { /* keep the last */ } }
+  private rangeAt = 0;
+  /**
+   * The recording's extent. Two guards, both learned from the Playback section going blank:
+   *
+   * A 429 from the rate limiter is valid JSON -- `{"error":"slow down"}` -- so assigning the
+   * body unconditionally replaced a good range with an object that has no `from`, `to` or
+   * `frames`. Every chip in the menu then filtered itself out against `undefined`, `Start`
+   * disabled itself, and the panel settled on "History is recording; check back in a few
+   * minutes" while the server was sitting on eleven thousand frames. Nothing ever restored it,
+   * because the only thing that refetches is the render that is already showing the wrong
+   * thing. So: check the status, check the shape, and keep the last good answer otherwise.
+   *
+   * And it was being asked four times a second. `renderTime` ended with a refresh, and the
+   * clock fires `onChange` every 250 ms while a replay runs, so opening the Time drawer during
+   * the parade hammered the endpoint until the limiter tripped -- the bug created the traffic
+   * that caused the bug. Once every twenty seconds is plenty for a value that moves when a
+   * frame is recorded.
+   */
+  async refreshRange(force = false) {
+    const now = Date.now();
+    if (!force && now - this.rangeAt < 20e3) return;
+    this.rangeAt = now;
+    try {
+      const r = await fetch('/api/history/range');
+      if (!r.ok) return;
+      const j = await r.json();
+      if (typeof j?.from === 'number' && typeof j?.to === 'number' && j.to > 0) this.range = j;
+    } catch { /* keep the last */ }
+  }
   /**
    * `force` puts the clock somewhere the transit recording does not reach. Everything the slider
    * offers is inside the recording and stays clamped to it; a reconstruction is the exception,
    * because the crowd on Pacific Boulevard exists whether or not a bus was logged that minute,
    * and clamping the parade back to the edge of the recording would show an empty street.
    */
-  async seek(t: number, force = false) { if (this.isLive) { this.isLive = false; this.world.playback = true; await this.refreshRange(); } this.free = force;
+  async seek(t: number, force = false) { if (this.isLive) { this.isLive = false; this.world.playback = true; await this.refreshRange(true); } this.free = force;
     this.pt = this.window ? Math.min(Math.max(t, this.window.from), this.window.to)
       : force ? t : Math.min(Math.max(t, this.range.from), this.range.to - 30e3); this.frames = []; this.idx = 0; this.loadedTo = this.pt - 40e3; this.ctxT = 0; this.fleet.clear(); this.fleet.playback = this.speed; await this.more(); if (this.loadedTo < this.pt + 60e3) await this.more(); this.fire(); }
   /** set by a forced seek: do not come back to live on reaching the end of the recording */
