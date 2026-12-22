@@ -161,14 +161,10 @@ CLOSURES = [
         ('16:05', 'closed', 'Nelson SB between Expo and Pacific CLOSED'),
         ('17:30', 'open', 'All closures lifted; traffic flowing normally'),
     ]),
-    # Matt remembers Smithe closing northbound and the notes never mention it -- they record
-    # Nelson, one street over, in both directions at different times. Drawn because he asked
-    # for it and he was there, labelled as recollection because that is what it is, and the
-    # span is inferred from "for most part" rather than observed.
-    dict(key='smithe', src='recalled', at=[
-        ('14:00', 'closed', 'Smithe St closed northbound \u2014 Matt\u2019s recollection, not in the field notes; the span is inferred'),
-        ('17:30', 'open', 'All closures lifted'),
-    ]),
+    # Matt first remembered Smithe Street closing northbound and corrected himself: it was
+    # Nelson, which is what the notes record, one street over and in both directions at
+    # different times. `tools/parade_closures.py` still extracts Smithe's geometry, so if it
+    # ever turns out to have closed too, it is one entry here and no new extraction.
 ]
 
 # How full the route is before the buses leave, relative to the mass at its fullest. A quarter:
