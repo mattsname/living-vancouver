@@ -29,7 +29,7 @@ for f in .env .env.tunnel; do [ ! -f "$f" ] || scp -q "$f" "$H:$D/$f"; done; ssh
 # The first version of this did exactly that and looked like it had worked.
 ssh "$H" "mkdir -p $D/stage"
 STAGED=''
-for f in trip-shapes.json.gz timetable.bin.gz bc-ferries.json rail-schedule.json events.db; do
+for f in trip-shapes.json.gz timetable.bin.gz bc-ferries.json rail-schedule.json events.db corridors.json; do
   [ ! -f "data/$f" ] || { echo "sending data/$f"; rsync -q "data/$f" "$H:$D/stage/$f"; STAGED="$STAGED $f"; }
 done
 if ! ssh "$H" "cd $D && [ -f web/public/city/meta.json ] && grep -q '\"v\":\"$(echo "$CITY_FILE" | sed 's/.*-\([0-9a-f]*\)\.tar.*/\1/')\"' web/public/city/meta.json"; then

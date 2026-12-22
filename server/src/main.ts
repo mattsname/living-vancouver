@@ -44,6 +44,19 @@ if (existsSync(join(DATA, 'events.db'))) {
   try { events = new Db(join(DATA, 'events.db'), true); console.log(`kept events: ${events.range().frames} frames`); }
   catch (e) { console.error('kept events unavailable:', e); }
 }
+/**
+ * Named stretches of road, built by tools/corridors.py, with the roll-up cells each one covers
+ * already worked out. Loaded once: the server should not be doing geometry per request, and the
+ * cell grid is a recording detail nothing else needs to know about.
+ */
+let corridors: { glat: number; glon: number; corridors: { key: string; label: string; metres: number; line: [number, number][]; cells: [number, number][] }[] } | null = null;
+try {
+  if (existsSync(join(DATA, 'corridors.json'))) {
+    corridors = JSON.parse(readFileSync(join(DATA, 'corridors.json'), 'utf8'));
+    console.log(`${corridors!.corridors.length} corridors`);
+  }
+} catch (e) { console.error('corridors unavailable:', e); }
+
 const registry = loadRegistry();
 const skip = (process.env.DISABLE_ADAPTERS ?? '').split(',').filter(Boolean).map((s) => new RegExp(s.trim()));
 const adapters = (await loadAdapters()).filter((a) => !skip.some((r) => r.test(a.id)));
@@ -228,6 +241,44 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         if (!j) return { error: by ? 'nothing gets there in time' : 'no journey found', ms: Math.round(performance.now() - t0) };
         return { ...j, by: by || undefined, chance: chance(j.legs, j.arrive), ms: Math.round(performance.now() - t0) };
       })), 200, 'public, max-age=30');
+    }
+    /**
+     * How late the buses were on one named stretch of road, hour by hour, against the city at
+     * the same hours. The comparison is the point: a closure is invisible in the city-wide
+     * figure -- the parade Saturday reads quieter than the Friday before it -- and only shows
+     * when a corridor is set against its own surroundings.
+     */
+    case '/api/corridor': {
+      if (!corridors || !recorder) return send(req, res, { error: 'no corridor data' }, 503);
+      const key = q.get('key') ?? '';
+      if (!key) return send(req, res, corridors.corridors.map((c) => ({ key: c.key, label: c.label, metres: c.metres, line: c.line })), 200, 'public, max-age=3600');
+      const c = corridors.corridors.find((x) => x.key === key);
+      if (!c) return send(req, res, { error: 'unknown corridor' }, 404);
+      const from = num(q.get('from'), Date.now() - 7 * 86400e3), to = num(q.get('to'), Date.now());
+      const ck = `co:${key}:${Math.floor(from / 3600e3)}:${Math.floor(to / 3600e3)}`;
+      return send(req, res, await cached(ck, 60e3, async () => heavy.run(async () => {
+        const { vanParts } = await import('../../shared/time.ts');
+        const log = recorder!.log.db;
+        const where = c.cells.map(() => '(glat=? and glon=?)').join(' or ');
+        const args = c.cells.flat();
+        const days = new Set<string>();
+        for (let t = from; t <= to + 3600e3; t += 3600e3) { const v = vanParts(t); days.add(`${v.y}-${String(v.mo + 1).padStart(2, '0')}-${String(v.day).padStart(2, '0')}`); }
+        const dl = [...days].sort();
+        const inDays = dl.map(() => '?').join(',');
+        const here = log.prepare(`select day, hour, sum(n) n, cast(avg(p50) as int) p50, cast(avg(p90) as int) p90
+          from roll_cell where day in (${inDays}) and (${where}) group by day, hour order by day, hour`).all(...dl, ...args) as any[];
+        const city = log.prepare(`select day, hour, sum(n) n, cast(avg(p50) as int) p50
+          from roll_cell where day in (${inDays}) group by day, hour`).all(...dl) as any[];
+        const cm = new Map(city.map((r) => [`${r.day}|${r.hour}`, r]));
+        return {
+          key: c.key, label: c.label, metres: c.metres, cells: c.cells.length, line: c.line,
+          hours: here.map((r) => {
+            const o = cm.get(`${r.day}|${r.hour}`);
+            return { day: r.day, hour: r.hour, n: r.n, p50: r.p50, p90: r.p90, cityP50: o?.p50 ?? null,
+              ratio: o && o.p50 ? +(r.p50 / o.p50).toFixed(2) : null };
+          }),
+        };
+      })), 200, 'public, max-age=60');
     }
     case '/api/disruption': {
       // no id: the list a visitor chooses from. With one: the model's answer, all simulated.

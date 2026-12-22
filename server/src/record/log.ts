@@ -39,6 +39,11 @@ const SCHEMA = 1;
 const E5 = (v: number) => Math.round(v * 1e5);
 export const fromE5 = (v: number) => v / 1e5;
 
+/** Half the micro bin: about 150 m, in units of 1e-5 degrees, which is how veh stores lat/lon. */
+const GLAT = 135, GLON = 205;
+/** How far in seconds a position may be from an update and still be called its place. */
+const CELL_TOL = 180;
+
 export class TransitLog {
   db: Database.Database;
   /** rows offered, rows written -- the difference is what `changed()` saved */
@@ -71,6 +76,7 @@ export class TransitLog {
       create table if not exists roll_route(day text, hour integer, route text, dir integer, n integer, mean real, p50 integer, p90 integer, early integer, late5 integer, canceled integer, bunch integer, primary key(day, hour, route, dir)) without rowid;
       create table if not exists roll_dock(day text, hour integer, id text, n integer, fill real, empty integer, full integer, primary key(day, hour, id)) without rowid;
       create table if not exists roll_micro(day text, hour integer, glat integer, glon integer, n real, primary key(day, hour, glat, glon)) without rowid;
+      create table if not exists roll_cell(day text, hour integer, glat integer, glon integer, n integer, p50 integer, p90 integer, late5 integer, early integer, primary key(day, hour, glat, glon)) without rowid;
       create table if not exists roll_sys(day text, hour integer, buses integer, trips integer, p50 integer, p90 integer, bunch integer, canceled integer, vessels integer, docks integer, bikes integer, micro integer, primary key(day, hour)) without rowid;
       create table if not exists meta(k text primary key, v text);
     `);
@@ -167,6 +173,8 @@ export class TransitLog {
                sum(case when bikes = 0 then 1 else 0 end), sum(case when docks = 0 then 1 else 0 end)
         from dock where t >= ? and t < ? group by id`).run(day, hour, a, b);
 
+      this.rollCells(day, hour, a!, b!);
+
       this.db.prepare('delete from roll_micro where day=? and hour=?').run(day, hour);
       this.db.prepare('insert or replace into roll_micro select ?, ?, glat, glon, round(avg(n), 2) from micro where t >= ? and t < ? group by glat, glon').run(day, hour, a, b);
 
@@ -185,6 +193,48 @@ export class TransitLog {
       this.db.prepare('insert or replace into roll_sys values(?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(day, hour, sys.buses, sys.trips, pct(all, 0.5), pct(all, 0.9), sys.bunch, sys.canceled, sys.vessels, sys.docks, sys.bikes, sys.micro);
     })();
+  }
+
+  /**
+   * Delay rolled up by *where* it happened, in cells of about 150 m.
+   *
+   * The route roll-up above cannot see a closure: a kilometre of shut road averaged over two
+   * hundred routes vanishes into the normal peak. Measured on the MLS Cup parade, by route the
+   * day reads quieter than the Friday before it; by cell, Pacific Boulevard steps from -22 s to
+   * +224 s at one o'clock and holds two to four times the city median until five.
+   *
+   * `veh` has positions and no delay, `tu` has delay and no position, and they share a vehicle
+   * id -- so each update is placed where that vehicle was nearest in time. Done in JS rather
+   * than SQL because a correlated subquery per update is fifty thousand index probes an hour;
+   * loading the hour's positions into a map first is one pass and about a second.
+   */
+  rollCells(day: string, hour: number, a: number, b: number) {
+    const byVeh = new Map<string, { t: number; lat: number; lon: number }[]>();
+    for (const r of this.db.prepare('select t, id, lat, lon from veh where t >= ? and t < ? and lat is not null').all(a - CELL_TOL, b + CELL_TOL) as any[]) {
+      let list = byVeh.get(r.id); if (!list) byVeh.set(r.id, (list = []));
+      list.push(r);
+    }
+    for (const list of byVeh.values()) list.sort((x, y) => x.t - y.t);
+
+    const cells = new Map<string, number[]>();
+    for (const u of this.db.prepare('select t, veh, delay from tu where t >= ? and t < ? and delay is not null and veh is not null').all(a, b) as any[]) {
+      const list = byVeh.get(u.veh); if (!list) continue;
+      let best: { t: number; lat: number; lon: number } | null = null, bd = Infinity;
+      for (const p of list) { const d = Math.abs(p.t - u.t); if (d < bd) { bd = d; best = p; } else if (p.t > u.t) break; }
+      if (!best || bd > CELL_TOL) continue;
+      const k = `${Math.round(best.lat / GLAT)},${Math.round(best.lon / GLON)}`;
+      let c = cells.get(k); if (!c) cells.set(k, (c = []));
+      c.push(u.delay);
+    }
+
+    this.db.prepare('delete from roll_cell where day=? and hour=?').run(day, hour);
+    const put = this.db.prepare('insert or replace into roll_cell values(?,?,?,?,?,?,?,?,?)');
+    for (const [k, list] of cells) {
+      list.sort((x, y) => x - y);
+      const [glat, glon] = k.split(',').map(Number);
+      put.run(day, hour, glat, glon, list.length, pct(list, 0.5), pct(list, 0.9),
+        list.filter((d) => d > 300).length, list.filter((d) => d < -120).length);
+    }
   }
 
   /** Hours that have raw rows but no roll-up yet, oldest first. */
