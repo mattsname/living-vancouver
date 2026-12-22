@@ -111,6 +111,17 @@ export class App {
       ].filter(Boolean) as Node[])),
       h('p', { class: 'quiet' }, 'Coat colours are stylized, like the city\'s windows and trees. The buses in the same minutes are measured positions, not part of the model.'));
   }
+  /** The measured delay on the parade corridor, for drawing under the modelled crowd. */
+  private corridor: { hour: number; excess: number | null; p50: number; cityP50: number | null }[] | null = null;
+  private async loadCorridor(from: number, to: number) {
+    try {
+      const r = await fetch(`/api/corridor?key=pacific&from=${Math.round(from)}&to=${Math.round(to)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      this.corridor = (d.hours ?? []).filter((h: any) => h.day === '2026-12-19');
+    } catch { /* the overlay is optional; the crowd is not */ }
+  }
+
   /** Put the clock where the crowd is and the camera where it can see it. */
   seekParade() {
     const c = this.hooks.crowd;
@@ -118,6 +129,7 @@ export class App {
       this.clock.window = { from: c.from, to: c.to, title: c.model?.title ?? 'Event' };
       void this.clock.seek(c.from + 25 * 60e3, true); this.clock.speed = 10; this.clock.paused = false;
       this.en.rig.flyTo({ x: 260, z: 1010, dist: 2100, az: 300, tilt: 30 }, 4);
+      void this.loadCorridor(c.from - 3600e3, c.to + 3600e3);
       this.say('Replaying the parade — a reconstruction');
     };
     if (c.model) go(); else void c.load().then(go).catch(() => this.say('The parade model could not be loaded.'));
@@ -389,7 +401,7 @@ export class App {
       this.bar.dataset.m = mode; this.bar.className = 'tbar';
       const rng = h('input', { type: 'range', step: '1000', 'aria-label': 'Playback position', oninput: (e: Event) => c.seek(+(e.target as HTMLInputElement).value, true) });
       this.bar.replaceChildren(h('button', { class: 'pp', 'aria-label': 'Play or pause', onclick: () => { c.paused = !c.paused; c.fire(); } }), rng, h('span', { class: 'pt' }), ...[1, 10, 60].map((s) => h('button', { class: 'sp', 'data-s': String(s), onclick: () => { c.speed = s; c.fire(); } }, s + '×')), h('button', { class: 'pri', onclick: () => c.goLive() }, 'Live'));
-      if (w) this.bar.insertBefore(h('canvas', { class: 'evtl', width: 900, height: 20, 'aria-label': 'Which minutes are measured' }) as HTMLCanvasElement, this.bar.querySelector('.pt'));
+      if (w) this.bar.insertBefore(h('canvas', { class: 'evtl', width: 900, height: 38, 'aria-label': 'Which minutes are measured, and how late the buses were' }) as HTMLCanvasElement, this.bar.querySelector('.pt'));
     }
     const q = (s: string) => this.bar.querySelector(s) as any;
     q('.pp').replaceChildren(svg(c.paused ? I.play : I.pause, 16));
@@ -422,8 +434,28 @@ export class App {
     g.fillStyle = 'rgba(242,238,229,.46)'; g.font = '9px system-ui';
     g.fillText('modelled', 4, 5); g.textAlign = 'right'; g.fillText('modelled', W - 4, 5); g.textAlign = 'left';
     g.fillStyle = '#9fdcae'; g.fillText('filmed', Math.min(W - 40, b + 4), 5);
+    // Underneath, the thing that was actually measured: how many seconds later than the rest of
+    // the city the buses on this corridor were, hour by hour. The crowd above it is a model; this
+    // is a recording, and drawing them on one axis is the point of the whole exercise.
+    const co = this.corridor;
+    if (co && co.length) {
+      const top = 20, hgt = 16;
+      const peak = Math.max(60, ...co.map((x) => Math.abs(x.excess ?? 0)));
+      g.fillStyle = 'rgba(242,238,229,.07)'; g.fillRect(0, top, W, hgt);
+      for (const x of co) {
+        if (x.excess == null) continue;
+        const t = lo + (x.hour * 60 - (+m.from.slice(0, 2) * 60 + +m.from.slice(3, 5))) * 60e3;
+        const a = X(t), b = X(t + 3600e3);
+        const k = Math.min(1, Math.abs(x.excess) / peak), tall = Math.max(1, k * (hgt - 2));
+        // late is warm and grows down from the top of the strip; early is cool and grows up
+        g.fillStyle = x.excess >= 0 ? `rgba(224,140,74,${0.35 + 0.5 * k})` : 'rgba(110,170,200,.5)';
+        g.fillRect(a + 0.5, x.excess >= 0 ? top + 1 : top + hgt - 1 - tall, Math.max(1.5, b - a - 1), tall);
+      }
+      g.fillStyle = 'rgba(242,238,229,.42)'; g.font = '9px system-ui';
+      g.fillText('buses, seconds late vs the city', 4, top + hgt - 4);
+    }
     // and where the clock is
-    g.fillStyle = '#fff'; g.fillRect(Math.max(0, X(now) - 1), 2, 2, 16);
+    g.fillStyle = '#fff'; g.fillRect(Math.max(0, X(now) - 1), 0, 2, H);
   }
 
   // ------------------------------------------------------------ sources

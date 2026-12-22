@@ -274,8 +274,14 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
           key: c.key, label: c.label, metres: c.metres, cells: c.cells.length, line: c.line,
           hours: here.map((r) => {
             const o = cm.get(`${r.day}|${r.hour}`);
+            // `excess` is the number to read. A ratio misbehaves exactly where it matters: on
+            // the parade day 11:00 reads 4.8x off 106 s against 22 s, larger than 13:00's 3.9x
+            // off 224 s against 57 s, and noon goes negative because the corridor was running
+            // early. Seconds above the city at the same hour has none of that -- the parade
+            // afternoon reads +167, +143, +116, +110, +72 with -52 before it and -96 after.
             return { day: r.day, hour: r.hour, n: r.n, p50: r.p50, p90: r.p90, cityP50: o?.p50 ?? null,
-              ratio: o && o.p50 ? +(r.p50 / o.p50).toFixed(2) : null };
+              excess: o?.p50 == null ? null : r.p50 - o.p50,
+              ratio: o && o.p50 > 30 ? +(r.p50 / o.p50).toFixed(2) : null };
           }),
         };
       })), 200, 'public, max-age=60');
