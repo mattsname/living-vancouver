@@ -39,6 +39,10 @@ export function enabled(): boolean {
 }
 
 const PEN = 'M4 20l4-1 10-10-3-3L5 16zM15 5l3 3';
+/** How far a drawn shape may reach from the camera, as a multiple of the focus distance.
+ *  Measured across tilts 6 to 80: an ordinary shape lands at 0.3 to 1.3, and the runaway ones
+ *  near the horizon at 3.8 and above. See hits(). */
+const REACH = 3;
 /** tools/dev/removals.mjs, which somebody has to start. Localhost by construction. */
 const WRITER = 'http://127.0.0.1:8799/removals';
 
@@ -134,7 +138,7 @@ export class EditMode {
     this.cv.hidden = !this.on;
     document.body.classList.toggle('editing', this.on);
     if (this.on) { this.size(); this.render(); } else { this.clear(); }
-    this.toast(this.on ? 'Edit mode on. Drag to draw, shift+drag to add; shift+E to leave.'
+    this.toast(this.on ? 'Edit mode on. Drag to draw, shift+drag to add, alt+drag to subtract; shift+E to leave.'
       : 'Edit mode off.');
   }
 
@@ -162,7 +166,7 @@ export class EditMode {
   }
 
   /** Which way the next released shape changes the selection. */
-  private how: 'set' | 'add' = 'set';
+  private how: 'set' | 'add' | 'sub' = 'set';
 
   /** A left drag draws; shift adds to the selection.
    *
@@ -176,14 +180,16 @@ export class EditMode {
    *  rarely the answer: the things worth removing come in scattered clusters along a
    *  shoreline, and gathering them over several drags before confirming is the normal case.
    *
-   *  alt for subtract was written and then taken back out: it cleared the whole selection
-   *  rather than the part under the shape, and the cause was not found before this was left.
-   *  Clear and redraw does the same job. See DEV_NOTES.md.
+   *  alt for subtract, which the camera used to have for rotate and does not miss: it keeps the
+   *  right button, the middle button, ctrl and cmd for that. This was written in December, tried
+   *  once, cleared the whole selection instead of the part under the shape, and was taken back
+   *  out. The filter was never wrong -- hits() was, near the horizon, and the guard there is
+   *  what makes subtract safe to have. See DEV_NOTES.md.
    */
   private down(e: PointerEvent) {
     if (!this.on || e.button !== 0 || e.target !== this.canvas) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;   // left to the camera
-    this.how = e.shiftKey ? 'add' : 'set';
+    if (e.metaKey || e.ctrlKey) return;   // left to the camera
+    this.how = e.altKey ? 'sub' : e.shiftKey ? 'add' : 'set';
     e.stopPropagation(); e.preventDefault();      // the camera must not also take this drag
     this.drawing = true; this.pts = [[e.clientX, e.clientY]];
   }
@@ -209,9 +215,21 @@ export class EditMode {
     // standing -- so running it would be slow and would say the wrong thing.
     if (this.target === 'area') { this.render(); return; }
     const hit = this.hits();
+    // A shape that does not describe ground leaves the selection exactly as it was. Refusing
+    // is the whole point: the old failure was not that it selected oddly, it was that it threw
+    // away work without saying anything.
+    if (hit === null) {
+      this.pts = [];
+      this.toast('That shape reaches past the horizon, where a small circle covers kilometres of ground. Tilt down or zoom in and draw it again.');
+      this.render();
+      return;
+    }
     if (this.how === 'add') {
       const have = new Set(this.found.map(EditMode.id));
       this.found = [...this.found, ...hit.filter((f) => !have.has(EditMode.id(f)))];
+    } else if (this.how === 'sub') {
+      const kill = new Set(hit.map(EditMode.id));
+      this.found = this.found.filter((f) => !kill.has(EditMode.id(f)));
     } else {
       this.found = hit;
     }
@@ -230,21 +248,40 @@ export class EditMode {
     });
   }
 
-  /** Buildings under the drawn shape.
+  /** Buildings under the drawn shape, or null when the shape does not describe ground.
    *
    *  The shape is drawn on screen and the city lives in world metres, so the polygon is cast
    *  down onto the ground plane a point at a time and the world-space ring that comes back is
    *  what City.within is asked about. Projecting the buildings up to the screen instead would
    *  have been the other way round and is worse: a tower leans across the shape in perspective
    *  and would be caught by a lasso drawn round the plaza beside it.
+   *
+   *  The catch, and the reason subtract was taken back out in December: near the horizon that
+   *  projection is unbounded. Measured at tilt 6 with the focus 1,400 m out, the same 70-pixel
+   *  circle covers 161 m of ground low on the screen, 791 m at mid height, and 19,773 m just
+   *  under the horizon, where it catches 226 buildings and five of its points miss the ground
+   *  entirely and are quietly dropped. With `set` that reads as a clumsy selection and you
+   *  redraw. With `sub` it removes everything you had, which is the reported "8 selected,
+   *  alt+drag, 0 left" and is work silently destroyed.
+   *
+   *  So a shape that reaches more than REACH times the camera's focus distance is refused
+   *  rather than answered. The threshold is on distance and not on the near-to-far ratio: the
+   *  ratio reads 7.0 looking straight down at a perfectly good 84 m shape, because the near
+   *  edge is fourteen metres away, and it would have refused the wrong thing.
    */
-  private hits(): Found[] {
-    const ring: [number, number][] = [];
-    for (const [sx, sy] of this.polygon()) {
+  private hits(): Found[] | null {
+    const poly = this.polygon();
+    if (poly.length < 3) return [];        // not a shape: a click, which clears the selection
+    const ring: [number, number][] = [], cam = this.en.rig.cam.position;
+    const limit = this.en.rig.pose.dist * REACH;
+    let missed = 0, far = 0;
+    for (const [sx, sy] of poly) {
       const p = this.en.city.ground(this.en.rig.ray(sx, sy));
-      if (p) ring.push([p.x, p.z]);
+      if (!p) { missed++; continue; }
+      ring.push([p.x, p.z]);
+      far = Math.max(far, Math.hypot(p.x - cam.x, p.z - cam.z));
     }
-    if (ring.length < 3) return [];
+    if (missed || far > limit || ring.length < 3) return null;
     return this.en.city.within(ring);
   }
 
@@ -276,7 +313,7 @@ export class EditMode {
         + `Draw over the mess and press Hide and save; each area is kept and listed below. `
         + `${this.zones.length} area${this.zones.length === 1 ? '' : 's'} saved.`
       : this.found.length
-        ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected — shift+drag adds more · ${this.removals.length} already in removals.json`
+        ? `${this.found.length} building${this.found.length === 1 ? '' : 's'} selected — shift+drag adds, alt+drag subtracts · ${this.removals.length} already in removals.json`
         : `Drag to draw a ${this.shape}; shift+drag adds another. Right-drag turns the city, `
           + `shift+E leaves. ${this.removals.length} already in removals.json.`;
     if (this.target === 'area') {

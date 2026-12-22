@@ -111,11 +111,17 @@ asked for in local time an hour early and stopped at 17:00 — **half an hour be
 ended** — while reporting times that looked right, because the same wrong zone formatted the
 output. The tool takes a trailing `Z` now and the parade window is extracted in UTC.
 
-Worth knowing beyond that tool: anything server-side that formats a Vancouver wall clock is an
-hour out in that container. The browser is unaffected, and the crowd layer derives its window
-in the browser, so the live parade is correct. A viewer whose own browser carried that tzdata
-would see the crowd an hour off — the model file carries `tz` and derives the offset, so this
-is worth replacing with an explicit offset if it ever comes up.
+**It is not only the container, and the first version of this note was wrong about that.**
+Chrome 159 answers GMT−07:00 too. The crowd layer derived its window in the browser, so the
+live site placed the crowd at 21:00Z where the recording it sits inside starts at 21:45Z — the
+parade played out an hour before its own buses, on a street with nobody driving on it. The
+model carries `fromMs` and `toMs` outright now and the renderer believes them, so no viewer's
+timezone database gets a vote. `zoneOffsetMs` survives only as a fallback.
+
+Worth knowing beyond that: anything server-side that formats a Vancouver wall clock is an hour
+out in that container, and a wall clock in general is a rendering of an instant rather than the
+instant itself. The frames, the measurements and the model window are all epochs; the strings
+are for reading.
 
 ## A stale -wal will corrupt a database you replace under it
 
@@ -172,17 +178,51 @@ below the hide range and stayed drawn. It takes `Math.min` of the bases now.
   Nothing was seen doing it downtown. It is cosmetic and dev-only: the real removal happens at
   bake time from `removals.json`, keyed by building and not by box.
 
-## alt+drag to subtract from a selection
+## alt+drag to subtract from a selection — fixed, and it was never the filter
 
 **Observed** (16 December): written, and on its first real test it cleared the whole selection
 instead of the part under the shape — 8 selected, alt+drag over the second of two regions, 0
-left. Cause not found. Taken back out rather than shipped, because a selection tool that
-silently drops work is worse than one that cannot subtract. `Clear` and redraw does the job.
+left. Taken back out rather than shipped. The note said to start by checking what `hits()`
+returns rather than rereading the filter, and that was the right instinct: the filter is three
+correct lines, and `hits()` is where a small circle turns into half the city.
 
-The code that was removed is three lines in `EditMode.up()`, building a `Set` of the shape's
-hits and filtering `this.found` by it. It looks right, which is the point of writing this down:
-start by checking what `hits()` actually returns for the subtract shape, not by rereading the
-filter.
+**The cause.** A shape is drawn in screen pixels and cast down onto the ground a point at a
+time, and near the horizon that projection is unbounded. Measured at tilt 6 with the focus
+1,400 m out, the *same 70-pixel circle*:
+
+| height up the screen | ground it covers | buildings | rays that missed the ground |
+|---|---|---|---|
+| y 600 | 161 m | 0 | 0 |
+| y 400 | 791 m | 18 | 0 |
+| y 340 | 1,580 m | 50 | 0 |
+| y 300 | 2,722 m | 47 | 0 |
+| y 250 | **19,773 m** | **226** | 5, dropped silently |
+
+With `set` that reads as a clumsy selection and you redraw. With `sub` it removes everything
+you had — which is the reported symptom exactly, and is work destroyed without a word.
+
+**The guard** is on distance: a shape whose farthest ground point is more than `REACH` (3)
+times the camera's focus distance is refused, and so is one where any ray missed the ground.
+Refused means the selection is left exactly as it was and the toast says why, because the
+failure here was never a bad selection, it was a silent loss.
+
+**Why distance and not the near-to-far ratio**, which was the first thing tried: looking almost
+straight down, a perfectly good 84 m shape reads 7.0 on that ratio, because its near edge is
+fourteen metres from the camera. It would have refused the wrong thing. By distance, ordinary
+shapes land at 0.3–1.3 of the focus distance across tilts 6 to 80, and the runaway ones at 3.8
+and above — clean separation.
+
+**Checked**: 3 selected, +6 by shift+drag, alt+drag over the second region leaves exactly the
+first 3; the horizon case leaves the selection untouched and toasts; and 144 ordinary shapes
+over eight camera setups from 600 m to 24 km, tilt 20 to 80, were all accepted.
+
+**alt now belongs to edit mode**, taken from the camera, which used it for rotate and keeps the
+right button, the middle button, ctrl and cmd for that. Verified that an alt+drag no longer
+moves the camera while drawing.
+
+**A loose thread, not chased**: `shift+E` also reaches the camera's keyboard handler, where `e`
+is the turn key, so toggling edit mode nudges the view a few degrees. Harmless, and it made a
+test harness spin for a while before it was noticed.
 
 ## The islands have no LiDAR, and will not look like the mainland
 
