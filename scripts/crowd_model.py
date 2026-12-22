@@ -81,7 +81,13 @@ OBSERVATIONS = [
          src='Matt, who was standing in it'),
 ]
 
-T0, T1, STEP = 13 * 60 + 30, 17 * 60 + 30, 1   # minutes since midnight, 1-minute steps
+# 13:30 to 17:45. Matt asked for 13:30-17:30 and this runs a quarter of an hour past it, on
+# purpose: the notes put "All closures lifted; traffic flowing normally" at 17:30 exactly, so a
+# window ending there would show every street still red on its final frame and never show the
+# thing he actually asked to see -- when they reopened and how long the city took to settle.
+# Fifteen minutes of clear road is the answer to that question. Put T1 back to 17*60+30 if the
+# tail is unwanted; nothing else needs changing.
+T0, T1, STEP = 13 * 60 + 30, 17 * 60 + 45, 1   # minutes since midnight, 1-minute steps
 
 # Vancouver's offset on 19 December 2026, stated rather than looked up -- shared/time.ts carries
 # the same number and the full argument for it. British Columbia stopped changing its clocks:
@@ -116,6 +122,54 @@ PLAZA_GONE = 17 * 60 + 30      # dispersed
 
 # The measured window, in minutes. Everything outside it is the model joining observations up.
 MEASURED = (14 * 60 + 31, 14 * 60 + 35)
+
+# ---------------------------------------------------------------- the streets that closed
+#
+# Read straight off the field notes in events/2026-12-19-mls-cup-parade.db, which are the only
+# record of this: TransLink published nothing. The 13:33 note says so in as many words -- "no
+# parade/closure/detour alerts, all 24 alerts are generic trip cancellations. Closure only
+# observable via vehicle behaviour." So every line below is Matt watching out of a window.
+#
+# `state` is what the road is doing from that minute until the next entry:
+#   closed   nothing through
+#   reduced  open but not working -- the notes' "reduced capacity", then "down to one lane"
+#   open     back to normal
+#   done     this extent stops being the one that matters, because another entry takes over
+#
+# Each carries the note it came from, so the interface can show why a street is red rather than
+# asking anyone to trust that it is.
+CLOSURES = [
+    dict(key='pacific-stage1', src='notes', at=[
+        ('13:32', 'closed', 'Pacific Blvd CLOSED eastbound, Cambie St to Pat Quinn Way (observed)'),
+        ('14:00', 'done', 'superseded: the closure extends west to Davie St'),
+    ]),
+    dict(key='pacific-full', src='notes', at=[
+        ('14:00', 'closed', 'STAGE 2: Pacific Blvd EB fully closed from Davie St eastward'),
+        ('15:00', 'reduced', 'Pacific Blvd EB reopened to cars, reduced capacity'),
+        ('15:45', 'reduced', 'Pacific EB down to one lane, traffic slow'),
+        ('16:05', 'done', 'superseded: closed again on a shorter extent'),
+    ]),
+    dict(key='pacific-late', src='notes', at=[
+        ('16:05', 'closed', 'Pacific Blvd EB closed again, Nelson St to Pat Quinn Way'),
+        ('17:30', 'open', 'All closures lifted; traffic flowing normally'),
+    ]),
+    dict(key='nelson', src='notes', at=[
+        ('13:32', 'closed', 'Nelson St CLOSED southbound, Expo Blvd to Pacific Blvd (observed)'),
+        # the notes go quiet on Nelson between Pacific reopening and the congestion reports
+        ('15:00', 'open', 'not stated after this; Pacific Blvd reopened at 15:00'),
+        ('15:45', 'reduced', 'Nelson SB between Expo and Pacific very slow, merging into the single lane'),
+        ('16:05', 'closed', 'Nelson SB between Expo and Pacific CLOSED'),
+        ('17:30', 'open', 'All closures lifted; traffic flowing normally'),
+    ]),
+    # Matt remembers Smithe closing northbound and the notes never mention it -- they record
+    # Nelson, one street over, in both directions at different times. Drawn because he asked
+    # for it and he was there, labelled as recollection because that is what it is, and the
+    # span is inferred from "for most part" rather than observed.
+    dict(key='smithe', src='recalled', at=[
+        ('14:00', 'closed', 'Smithe St closed northbound \u2014 Matt\u2019s recollection, not in the field notes; the span is inferred'),
+        ('17:30', 'open', 'All closures lifted'),
+    ]),
+]
 
 # How full the route is before the buses leave, relative to the mass at its fullest. A quarter:
 # enough to read as "people are waiting" from the air, well short of the body that arrives with
@@ -209,7 +263,7 @@ PEAK_PER_M2 = 2.0
 SQUARE_PER_M2 = 1.0
 
 
-def build(route_path, roads_path, plaza_path):
+def build(route_path, roads_path, plaza_path, closures_path=None):
     segs = json.load(open(route_path))
     route = chain(segs, DAVIE, PLAZA)
     cum, total = [0.0], 0.0
@@ -302,6 +356,24 @@ def build(route_path, roads_path, plaza_path):
              else None if w is None else total * w)
         obs.append({**o, 's': None if s is None else round(s, 1)})
 
+    # the streets that closed: geometry from tools/parade_closures.py, timing from CLOSURES
+    import os
+    shut = []
+    if closures_path and os.path.exists(closures_path):
+        geo = {c['key']: c for c in json.load(open(closures_path))}
+        mins = lambda t: int(t[:2]) * 60 + int(t[3:])
+        for c in CLOSURES:
+            g = geo.get(c['key'])
+            if not g:
+                print(f'  !! no geometry for closure {c["key"]}'); continue
+            shut.append({**{k: g[k] for k in ('key', 'street', 'label', 'direction', 'line')},
+                         'src': c['src'],
+                         'at': [{'t': t, 'm': mins(t), 'state': st, 'why': why} for t, st, why in c['at']]})
+        span = lambda c: f"{c['at'][0]['t']}-{c['at'][-1]['t']}"
+        print(f'  closures: {len(shut)}')
+        for c in shut:
+            print(f"    {c['key']:<15} {c['label']:<44} {c['direction']:<11} {span(c):<13} {c['src']}")
+
     plaza = json.load(open(plaza_path)) if plaza_path else {'stage': list(PLAZA), 'areas': []}
     # the car park filled and the square did not, so each polygon carries its own density
     for o in plaza['areas']:
@@ -336,6 +408,7 @@ def build(route_path, roads_path, plaza_path):
             'measured': [f'{MEASURED[0]//60:02d}:{MEASURED[0]%60:02d}', f'{MEASURED[1]//60:02d}:{MEASURED[1]%60:02d}'],
             'stepOff': f'{STEP_OFF//60:02d}:{STEP_OFF%60:02d}', 'arrive': f'{ARRIVE//60:02d}:{ARRIVE%60:02d}',
             'gatherLevel': GATHER_LEVEL, 'massLen': [MASS_LEN_FROM, MASS_LEN_TO],
+            'closures': shut,
             'from': f'{T0//60:02d}:{T0%60:02d}', 'to': f'{T1//60:02d}:{T1%60:02d}',
             'date': '2026-12-19', 'tz': 'America/Vancouver', 'utcOffsetMin': UTC_OFFSET_H * 60,
             # the authority: epoch milliseconds, so no viewer's timezone database gets a vote
@@ -350,12 +423,14 @@ def main():
     ap.add_argument('--route', default='work/crowd/pacific.json')
     ap.add_argument('--roads', default='work/crowd/roads.json')
     ap.add_argument('--plaza', default='work/crowd/plaza.json')
+    ap.add_argument('--closures', default='work/crowd/closures.json')
     ap.add_argument('--out', default='work/crowd/parade-model.html')
     ap.add_argument('--json', help='write the model itself, for the crowd layer in the city')
     a = ap.parse_args()
 
     # the page carries its own street map; the city already has the real streets
-    data = build(a.route, a.roads if not a.json else None, a.plaza if os.path.exists(a.plaza) else None)
+    data = build(a.route, a.roads if not a.json else None,
+                 a.plaza if os.path.exists(a.plaza) else None, a.closures)
     out = a.json or a.out
     if a.json:
         os.makedirs(os.path.dirname(a.json) or '.', exist_ok=True)

@@ -77,7 +77,8 @@ for (const { ts, raw } of rows) {
   // same shape and same rounding as Db.writeFrame, so a replayed frame is indistinguishable
   // from a recorded one -- which is the point: the client must not need to know the difference
   f.set(e.id, [e.id, e.kind, +e.lat.toFixed(5), +e.lon.toFixed(5), Math.round(e.alt ?? 0),
-    Math.round(e.heading ?? -1), +(e.speed ?? 0).toFixed(1), e.label ?? '', String(e.props?.color ?? '')]);
+    Math.round(e.heading ?? -1), +(e.speed ?? 0).toFixed(1), e.label ?? '', String(e.props?.color ?? ''),
+    String(e.props?.route ?? '')]);
 }
 
 const ts = [...frames.keys()].sort((a, b) => a - b);

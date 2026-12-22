@@ -56,6 +56,15 @@ export interface ParadeModel {
   plaza: [number, number]; davie: [number, number]; marinaside_s: number;
   /** the kerb at each route point, from the lane count on that stretch of road */
   kerb: number[]; walk: number; perM2: number;
+  /** the streets Matt watched close, with the note each state change came from */
+  closures: Closure[];
+}
+export interface Closure {
+  key: string; street: string; label: string; direction: string;
+  /** 'notes' is contemporaneous, 'recalled' is remembered afterwards and says so on the page */
+  src: 'notes' | 'recalled';
+  line: [number, number][];
+  at: { t: string; m: number; state: 'closed' | 'reduced' | 'open' | 'done'; why: string }[];
 }
 
 /**
@@ -150,6 +159,9 @@ export class Crowd {
   private nLine = 0; private nPlaza = 0; private nMass = 0;
   private still: Float32Array | null = null; private stillTex: THREE.DataTexture | null = null;
   private buses?: THREE.InstancedMesh;
+  private shut: { c: Closure; mesh: THREE.Mesh; uni: { uShut: { value: number }; uA: { value: number } }; a: number }[] = [];
+  /** what is shut right now, for the interface to list */
+  closed: { label: string; direction: string; state: string; why: string; since: string; src: string }[] = [];
   /** true while the clock is inside the one stretch that was filmed */
   measured = false;
 
@@ -176,7 +188,7 @@ export class Crowd {
     this.uni.uStill.value = this.stillTex;
     this.uni.uDens.value = this.tex; this.uni.uN.value = m.N;
     this.uni.uTotal.value = m.total; this.uni.uWalk.value = m.walk;
-    this.buildRoute(m); this.buildMass(m); this.buildFigures(m); this.buildBuses();
+    this.buildRoute(m); this.buildMass(m); this.buildFigures(m); this.buildBuses(); this.buildClosures(m);
     for (const fr of m.frames) {
       let band = 0; for (const d of fr.dens) band += Math.min(1, d);
       const n = (this.nLine / m.N) * band + this.nPlaza * Math.min(1, fr.plaza);
@@ -230,6 +242,80 @@ export class Crowd {
     });
     this.buses = new THREE.InstancedMesh(body, mat, 2);
     this.buses.frustumCulled = false; this.buses.visible = false; this.group.add(this.buses);
+  }
+
+  /**
+   * The closed streets, as ribbons laid on the real road.
+   *
+   * TransLink published nothing about any of this -- the 13:33 field note records that the
+   * alert feed carried no closure or detour at all, and that the closure was "only observable
+   * via vehicle behaviour". So a viewer has no way to know a street was shut except by being
+   * told, and this is the telling. Red for closed, amber for open-but-not-working, and gone
+   * once it is lifted, because a road that has reopened should stop being coloured.
+   */
+  private buildClosures(m: ParadeModel) {
+    for (const c of m.closures ?? []) {
+      const P: number[] = [], S: number[] = [], I: number[] = [];
+      const W = 7.0, h = (x: number, z: number) => this.en.city.height(x, z) + 0.3;
+      const n = c.line.length;
+      for (let i = 0; i < n; i++) {
+        const a = c.line[Math.max(0, i - 1)], b = c.line[Math.min(n - 1, i + 1)];
+        const dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1;
+        const [cx, cz] = c.line[i];
+        for (const side of [-1, 1]) {
+          const x = cx + (-dz / d) * W * side, z = cz + (dx / d) * W * side;
+          P.push(x, h(x, z), z); S.push(i / Math.max(1, n - 1));
+        }
+        if (i) { const o = (i - 1) * 2; I.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 1));
+      g.setIndex(I);
+      const uni = { uShut: { value: 0 }, uA: { value: 0 } };
+      const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+        uniforms: { ...U, ...uni }, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: COMMON_VERT + `attribute float aS; varying float vS; varying vec3 vW;
+          void main(){ vS=aS; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        fragmentShader: COMMON_FRAG + `
+          varying float vS; varying vec3 vW; uniform float uShut, uA;
+          void main(){
+            if (uA < .004) discard;
+            // closed is red, reduced is amber; a slow crawl along the ribbon so a shut road
+            // reads as a live state rather than as paint
+            vec3 col = mix(vec3(1., .62, .12), vec3(1., .13, .10), uShut);
+            float crawl = .78 + .22 * sin(vS * 42. - uTime * (uShut > .5 ? 1.5 : .8));
+            float far = exp(-max(0., distance(vW, cameraPosition) - uFocusDist * .8) * uFogDen * 1.4);
+            gl_FragColor = vec4(col * crawl * uA * .55 * far, 1.);
+          }`,
+      }));
+      mesh.frustumCulled = false; mesh.renderOrder = 44; mesh.visible = false;
+      this.group.add(mesh);
+      this.shut.push({ c, mesh, uni, a: 0 });
+    }
+  }
+
+  /** What a closure is doing at this minute, and the note that says so. */
+  private stateAt(c: Closure, min: number) {
+    let cur = { state: 'open' as Closure['at'][0]['state'], why: '', t: '' };
+    for (const e of c.at) { if (e.m <= min) cur = e; else break; }
+    return cur;
+  }
+
+  private updateClosures(min: number, dt: number) {
+    this.closed = [];
+    for (const s of this.shut) {
+      const e = this.stateAt(s.c, min);
+      const want = e.state === 'closed' ? 1 : e.state === 'reduced' ? 0.62 : 0;
+      s.a += (want - s.a) * Math.min(1, dt * 2.5);
+      s.uni.uShut.value = e.state === 'closed' ? 1 : 0;
+      s.uni.uA.value = s.a * this.alpha;
+      s.mesh.visible = s.uni.uA.value > 0.004;
+      if (e.state === 'closed' || e.state === 'reduced') {
+        this.closed.push({ label: s.c.label, direction: s.c.direction, state: e.state, why: e.why, since: e.t, src: s.c.src });
+      }
+    }
   }
 
   // ------------------------------------------------------------------ the mass
@@ -479,6 +565,7 @@ export class Crowd {
     this.uni.uFig.value = Math.max(0, Math.min(1, (2.3 - mpp) / 1.2)) * this.alpha;
     this.uni.uDim.value = Math.max(0, Math.min(1, (0.62 - mpp) / 0.38));
     this.minute = a.t;
+    this.updateClosures(+a.t.slice(0, 2) * 60 + +a.t.slice(3, 5), dt);
     this.front = front;
     this.measured = a.measured && b.measured;
   }

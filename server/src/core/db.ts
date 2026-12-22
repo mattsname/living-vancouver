@@ -5,8 +5,15 @@ import { dirname } from 'node:path';
 import { MOVING, type Observation, type SourceHealth } from '../../../shared/model.ts';
 import type { Store } from './store.ts';
 
-/** [id, kind, lat, lon, alt, heading, speed, label, color] */
-export type FrameRow = [string, string, number, number, number, number, number, string, string];
+/** [id, kind, lat, lon, alt, heading, speed, label, color, route]
+ *
+ *  `route` is the GTFS route_id and it is the tenth field because it was added later. Without
+ *  it a replayed vehicle has no route, so the fleet cannot find the line it runs on, so it has
+ *  no path -- and a track with no path takes its height from the terrain and can never be
+ *  underground. That is why replayed buses sank through the Cambie Street Bridge into the water
+ *  and replayed SkyTrains ran across the surface of False Creek instead of under it. Rows
+ *  written before this have nine fields and the client falls back to reading the label. */
+export type FrameRow = [string, string, number, number, number, number, number, string, string, string?];
 
 export class Db {
   db: Database.Database;
@@ -36,7 +43,7 @@ export class Db {
   writeFrame(store: Store, t = Date.now()) {
     const rows: FrameRow[] = [];
     for (const e of store.entities.values()) if (MOVING.has(e.kind) && t - e.t < 15 * 60e3)
-      rows.push([e.id, e.kind, +e.lat.toFixed(5), +e.lon.toFixed(5), Math.round(e.alt ?? 0), Math.round(e.heading ?? -1), +(e.speed ?? 0).toFixed(1), e.label, String(e.props.color ?? '')]);
+      rows.push([e.id, e.kind, +e.lat.toFixed(5), +e.lon.toFixed(5), Math.round(e.alt ?? 0), Math.round(e.heading ?? -1), +(e.speed ?? 0).toFixed(1), e.label, String(e.props.color ?? ''), String(e.props.route ?? '')]);
     if (rows.length) this.db.prepare('insert or replace into frames values(?,?,?)').run(Math.round(t / 1000), rows.length, gzipSync(JSON.stringify(rows), { level: 6 }));
     return rows.length;
   }

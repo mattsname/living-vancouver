@@ -58,7 +58,7 @@ export class App {
     this.recon.hidden = !show; if (!show || !m) { this.reconKey = ''; return; }
     const front = c.front, where = front == null ? 'gathering, before the procession starts'
       : front >= m.total ? 'at the Plaza of Nations' : `${Math.round(front)} m along, ${Math.round(m.total - front)} m to go`;
-    const key = c.minute + '|' + where + '|' + sig(c.count);
+    const key = c.minute + '|' + where + '|' + sig(c.count) + '|' + c.closed.map((x) => x.label + x.state).join();
     if (key === this.reconKey) return; this.reconKey = key;
     this.recon.replaceChildren(
       h('b', {}, m.title), h('span', { class: 'rc-t' }, c.minute),
@@ -68,6 +68,10 @@ export class App {
         c.measured ? 'filmed' : 'modelled', ' \u00b7 ', ACTIVITY(c.count / Math.max(1, c.peakStanding)), ' crowd activity'),
       h('span', { class: 'rc-w' }, where),
       h('em', {}, c.measured ? 'The one stretch that was filmed' : 'Reconstruction \u2014 crowd size is illustrative'),
+      h('span', { class: 'rc-shut' }, !c.closed.length ? '' :
+        (c.closed.some((x) => x.state === 'closed') ? '\u25cf ' : '\u25cb ')
+        + (c.closed.length === 1 ? c.closed[0].label.replace(/,.*$/, '') + ' ' + c.closed[0].state
+          : `${c.closed.length} streets closed or reduced`)),
       h('button', { onclick: () => this.toggle('parade') }, 'What it is pinned to'));
   }
   /** The eleven moments the model rests on, and the three things it assumes between them. */
@@ -80,6 +84,17 @@ export class App {
       h('p', { class: 'warn' }, h('b', {}, 'Four minutes of this were filmed. The rest is a model. '),
         `Matt's video covers ${m.measured[0]}\u2013${m.measured[1]}, the head of the parade passing his window, and that is the only stretch anybody watched. Everything else joins up the observed moments listed below. `,
         h('b', {}, 'Crowd size outside those four minutes is illustrative'), ', not counted \u2014 the figures show relative activity and where it is, not how many people were there.'),
+      ...(m.closures?.length ? [
+        h('div', { class: 'dh' }, h('h2', {}, 'Streets')),
+        h('p', { class: 'quiet' }, 'TransLink published nothing about any of this. The 13:33 note records that the alert feed carried no closure or detour \u2014 all 24 alerts were generic trip cancellations \u2014 and that the closure was only observable from how the vehicles behaved. So every line here is somebody watching out of a window.'),
+        h('ul', { class: 'shutlist' }, ...m.closures.map((cl) => {
+          const now = this.hooks.crowd.closed.find((x) => x.label === cl.label);
+          return h('li', { class: 'shut' + (now ? ' on ' + now.state : '') },
+            h('b', {}, cl.label), h('i', {}, ' ', cl.direction),
+            cl.src === 'recalled' ? h('em', { class: 'prov-tag' }, ' recalled, not in the notes') : null,
+            h('span', {}, ...cl.at.map((e) => h('span', { class: 'ev s-' + e.state, title: e.why },
+              e.t, ' ', e.state === 'done' ? 'superseded' : e.state))));
+        }))] : []),
       h('div', { class: 'dh' }, h('h2', {}, 'What it is pinned to')),
       h('ul', { class: 'obs' }, ...m.observations.map((o) => h('li', { class: 'ob k-' + o.kind + (nowM >= 0 && Math.abs(mins(o.t) - nowM) <= 4 ? ' on' : '') },
         h('b', {}, o.t), h('span', {}, o.what), h('em', {}, `${o.kind} · ${o.src}`)))),

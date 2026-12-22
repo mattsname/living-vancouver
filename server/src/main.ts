@@ -172,7 +172,14 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return send(req, res, { error: 'lat, lon required' }, 400);
       return send(req, res, { entities: store.entityIndex.near(lat, lon, r).slice(0, 60).map((x) => ({ ...x.v, d: Math.round(x.d) })), events: store.eventIndex.near(lat, lon, r).slice(0, 60).map((x) => ({ ...x.v, d: Math.round(x.d) })) });
     }
-    case '/api/history/range': return send(req, res, db ? { ...db.range(), density: await cached('density', 60000, async () => db!.density()) } : { from: 0, to: 0, frames: 0, density: [] });
+    case '/api/history/range': {
+      // `events` versions the kept-event file. Block bodies cache for a day, which is right for
+      // a recording that never changes and wrong for one that gets rebuilt: a corrected
+      // events.db was invisible to anyone who had already scrubbed through it. The client
+      // appends this to its block requests, so rebuilding the file changes the URL.
+      const ev = events ? statSync(join(DATA, 'events.db')).mtimeMs : 0;
+      return send(req, res, db ? { ...db.range(), events: Math.round(ev), density: await cached('density', 60000, async () => db!.density()) } : { from: 0, to: 0, frames: 0, events: 0, density: [] });
+    }
     case '/api/history/block': {
       // whole five-minute blocks: identical for everyone, so the CDN and a small cache absorb replays
       const b = num(q.get('b'), NaN), end = (b + 1) * 300e3; if (!db || !Number.isInteger(b) || b < 5e6 || b > 2e7) return send(req, res, { error: 'bad block' }, 400);
