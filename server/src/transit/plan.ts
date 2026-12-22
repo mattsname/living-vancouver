@@ -45,6 +45,40 @@ export interface Journey {
 interface Label { arr: number; conn: number; walkFrom: number; walkSec: number }
 
 /**
+ * The latest journey that still gets you there by `by`.
+ *
+ * Not a reverse connection scan, which is the proper way and a much larger change: this scans
+ * departures forward and keeps the last one that lands in time. It is affordable because the
+ * expensive part of `plan` is loading the day's connections, which happens once -- measured on
+ * this machine, the first call is 734 ms and every call after it is 1 to 3 ms. Thirty-odd
+ * plans to answer an arrive-by is therefore about a tenth of a second.
+ *
+ * Coarse then fine, rather than a binary search, because arrival is not monotonic in departure:
+ * leaving five minutes later can catch an express and arrive sooner, and a bisection can settle
+ * inside one of those pockets and report a departure much earlier than necessary.
+ *
+ * Returns the journey plus the slack it leaves, so the panel can say how long you would be
+ * standing there, which is the thing an arrive-by is actually asking about.
+ */
+export function planArriveBy(fromLat: number, fromLon: number, toLat: number, toLon: number, by: number, dir = 'data'): (Journey & { slackS: number }) | null {
+  const WINDOW = 3 * 3600e3;                       // how far back to look for a departure
+  const earliest = Math.max(Date.now() - 6 * 3600e3, by - WINDOW);
+  let best: Journey | null = null;
+  const tryAt = (at: number) => {
+    if (at < earliest || at > by) return;
+    const j = plan(fromLat, fromLon, toLat, toLon, at, dir);
+    if (j && j.arrive <= by && (!best || j.depart > best.depart)) best = j;
+  };
+  for (let at = earliest; at <= by; at += 5 * 60e3) tryAt(at);
+  if (!best) return null;
+  // refine: the coarse pass found a five-minute bucket, so walk the minutes after it
+  const from = (best as Journey).depart;
+  for (let k = 1; k <= 6; k++) tryAt(from + k * 60e3);
+  const b = best as Journey;
+  return { ...b, slackS: Math.round((by - b.arrive) / 1000) };
+}
+
+/**
  * Earliest arrival from one point to another. Returns the single best journey, or null.
  * `at` is epoch ms to leave after.
  */

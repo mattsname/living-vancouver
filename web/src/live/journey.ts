@@ -20,6 +20,8 @@ export interface Chance {
   links: { at: string; bufferS: number; p: number; from: string; to: string }[];
 }
 export interface JourneyDoc {
+  /** set when the planner was asked to arrive by a time rather than leave at one */
+  by?: number; slackS?: number;
   depart: number; arrive: number; minutes: number; transfers: number; walkMetres: number;
   legs: JourneyLeg[]; chance: Chance; ms: number; error?: string;
 }
@@ -71,6 +73,21 @@ export class JourneyLine {
       fragmentShader: 'precision highp float; uniform float uFade,uLamps,uTime; void main(){ vec2 p=gl_PointCoord*2.-1.; float d=length(p); if(d>1.) discard; float pulse=.85+.15*sin(uTime*2.2); float ring=smoothstep(1.,.78,d)*pulse, core=smoothstep(.5,.34,d); vec3 c=mix(vec3(.96,.72,.32),vec3(1.,.97,.9),core); gl_FragColor=vec4(c*(1.+uLamps),ring*uFade); }',
     }));
     this.ends.frustumCulled = false; this.ends.renderOrder = 45; this.group.add(this.ends);
+
+    // the chosen ends, which live outside `group` because they are shown whether or not there
+    // is a journey to draw
+    const pg = new THREE.BufferGeometry();
+    this.pinPos = dyn(2, 3); pg.setAttribute('position', this.pinPos);
+    this.pinKind = new THREE.BufferAttribute(new Float32Array(2), 1); this.pinKind.setUsage(THREE.DynamicDrawUsage);
+    pg.setAttribute('kind', this.pinKind);
+    this.pinMesh = new THREE.Points(pg, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false,
+      uniforms: { ...U },
+      vertexShader: 'attribute float kind; varying float vK; void main(){ vK=kind; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z-=.0025*gl_Position.w; gl_PointSize=22.; }',
+      fragmentShader: 'precision highp float; uniform float uTime,uLamps; varying float vK; void main(){ vec2 p=gl_PointCoord*2.-1.; float d=length(p); if(d>1.) discard; float pulse=.8+.2*sin(uTime*2.6 - vK*1.6); float ring=smoothstep(1.,.74,d)*pulse, core=smoothstep(.46,.3,d); vec3 start=vec3(.44,.86,.56), finish=vec3(1.,.74,.34); vec3 c=mix(start,finish,vK); gl_FragColor=vec4(mix(c,vec3(1.),core)*(1.+uLamps), max(ring*.85, core)); }',
+    }));
+    this.pinMesh.frustumCulled = false; this.pinMesh.renderOrder = 46; this.pinMesh.visible = false;
+    en.scene.add(this.pinMesh);
     this.group.visible = false;
     en.onFrame.push((dt) => this.tick(dt));
   }
@@ -85,7 +102,29 @@ export class JourneyLine {
     (this.ends.material as THREE.ShaderMaterial).uniforms.uFade.value = this.fade;
   }
 
-  clear() { this.doc = null; }
+  private pinPos!: THREE.BufferAttribute; private pinKind!: THREE.BufferAttribute;
+  private pinMesh!: THREE.Points; private pinN = 0;
+  clear() { this.doc = null; this.pins(null, null); }
+
+  /**
+   * The two ends, marked as soon as they are chosen rather than once a journey is found.
+   *
+   * The route line only exists after the planner answers, which meant that setting a start and
+   * an end -- the moment you most want confirmation that the city understood you -- drew
+   * nothing at all. These are drawn on their own, stay up while the planner thinks, and stay up
+   * when it fails, because "no journey found" is a useful answer about two points you can see.
+   */
+  pins(from: { lat: number; lon: number } | null, to: { lat: number; lon: number } | null) {
+    const pts = [from, to].filter(Boolean) as { lat: number; lon: number }[];
+    for (let i = 0; i < 2; i++) {
+      const p = pts[i];
+      if (p) { const x = toX(p.lon), z = toZ(p.lat); this.pinPos.setXYZ(i, x, this.en.city.height(x, z) + 3, z); this.pinKind.setX(i, i === 0 && from ? 0 : 1); }
+      else this.pinPos.setXYZ(i, 0, -9999, 0);
+    }
+    this.pinPos.needsUpdate = true; this.pinKind.needsUpdate = true;
+    this.pinMesh.visible = pts.length > 0;
+    this.pinN = pts.length;
+  }
 
   /** Draw a journey, fetching each ridden leg's own shape. */
   async show(j: JourneyDoc) {

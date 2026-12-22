@@ -215,14 +215,18 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       if (a.length !== 2 || b.length !== 2 || [...a, ...b].some((v) => !Number.isFinite(v))) return send(req, res, { error: 'from and to must be lat,lon' }, 400);
       if (!inBounds(a[0], a[1], 0.08) || !inBounds(b[0], b[1], 0.08)) return send(req, res, { error: 'outside the city' }, 400);
       const at = Math.min(Math.max(num(q.get('at'), Date.now()), Date.now() - 6 * 3600e3), Date.now() + 7 * 86400e3);
-      const key = `pl:${a.map((v) => v.toFixed(4))}>${b.map((v) => v.toFixed(4))}@${Math.floor(at / 60e3)}`;
+      // `by` asks the other question: not "when do I get there if I go now" but "when must I
+      // leave to be there then", which is the one that matters when something starts at a time
+      const by = q.get('by') ? Math.min(Math.max(num(q.get('by'), 0), Date.now() - 6 * 3600e3), Date.now() + 7 * 86400e3) : 0;
+      const key = `pl:${a.map((v) => v.toFixed(4))}>${b.map((v) => v.toFixed(4))}@${by ? 'by' + Math.floor(by / 60e3) : Math.floor(at / 60e3)}`;
       return send(req, res, await cached(key, 45e3, async () => heavy.run(async () => {
-        const { plan } = await import('./transit/plan.ts');
+        const { plan, planArriveBy } = await import('./transit/plan.ts');
         const { chance } = await import('./transit/delay-model.ts');
         const t0 = performance.now();
-        const j = plan(a[0], a[1], b[0], b[1], at, process.env.DATA_DIR ?? 'data');
-        if (!j) return { error: 'no journey found', ms: Math.round(performance.now() - t0) };
-        return { ...j, chance: chance(j.legs, j.arrive), ms: Math.round(performance.now() - t0) };
+        const dataDir = process.env.DATA_DIR ?? 'data';
+        const j = by ? planArriveBy(a[0], a[1], b[0], b[1], by, dataDir) : plan(a[0], a[1], b[0], b[1], at, dataDir);
+        if (!j) return { error: by ? 'nothing gets there in time' : 'no journey found', ms: Math.round(performance.now() - t0) };
+        return { ...j, by: by || undefined, chance: chance(j.legs, j.arrive), ms: Math.round(performance.now() - t0) };
       })), 200, 'public, max-age=30');
     }
     case '/api/disruption': {

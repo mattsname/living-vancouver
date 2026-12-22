@@ -301,8 +301,34 @@ export class App {
   }
   private nearName() { const p = this.en.rig.goal; let b = 'View', bd = 1e9; for (const q of this.poi) if (q.w) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; b = q.n; } } return this.hoodAt(p.x, p.z) && bd > 500 ? this.hoodAt(p.x, p.z)! : b; }
   // ------------------------------------------------------------ journey
+  /**
+   * Places by name, from the city's own baked index -- the same POIs, streets and
+   * neighbourhoods the search box uses. No third-party geocoder and no request leaving the
+   * page, which is the trade: it finds streets, parks, stations and landmarks, and it does not
+   * find house numbers, because nothing in the bake carries them.
+   */
+  findPlace(q: string) {
+    const s = q.trim().toLowerCase(); if (s.length < 2) return [];
+    const sc = (n: string) => { const t = n.toLowerCase(); return t === s ? 5 : t.startsWith(s) ? 3 : t.includes(' ' + s) ? 2 : t.includes(s) ? 1 : 0; };
+    const out: { name: string; kind: string; lat: number; lon: number; w: number }[] = [];
+    for (const p of this.poi) { const w = sc(p.n); if (w) out.push({ name: p.n, kind: p.k, lat: toLat(p.z), lon: toLon(p.x), w: w * (1 + p.w * 0.4) }); }
+    for (const [n, x, z] of this.streets) { const w = sc(n); if (w) out.push({ name: n, kind: this.hoodAt(x, z) ?? 'Street', lat: toLat(z), lon: toLon(x), w: w * 0.85 }); }
+    for (const d of this.hoods) { const w = sc(d.n); if (w) out.push({ name: d.n, kind: 'Neighbourhood', lat: toLat(-d.y), lon: toLon(d.x), w: w * 1.6 }); }
+    for (const e of this.live.entities.values()) if (e.kind === 'station' || e.kind === 'venue') { const w = sc(e.label); if (w) out.push({ name: e.label, kind: e.kind === 'station' ? 'Station' : 'Venue', lat: e.lat, lon: e.lon, w: w * 1.8 }); }
+    const seen = new Set<string>();
+    return out.sort((a, b) => b.w - a.w).filter((x) => !seen.has(x.name) && seen.add(x.name)).slice(0, 8);
+  }
+
   private renderJourney() {
     const j = this.hooks.journey;
+    j.find = (q) => this.findPlace(q);
+    // once both ends exist, put them on screen: that is the confirmation that the city
+    // understood, and it should not wait on the planner answering
+    j.onBoth = (a, b) => {
+      const ax = toX(a.lon), az = toZ(a.lat), bx = toX(b.lon), bz = toZ(b.lat);
+      const d = Math.hypot(bx - ax, bz - az);
+      this.en.rig.flyTo({ x: (ax + bx) / 2, z: (az + bz) / 2, dist: Math.min(26000, Math.max(900, d * 1.9)), tilt: 46 }, 1.6);
+    };
     j.onChange = () => { if (this.open === 'journey') j.render(this.drawer, (lon, lat) => this.fly(lon, lat), (id) => this.select({ t: 'entity', id }, true)); };
     j.onChange();
   }

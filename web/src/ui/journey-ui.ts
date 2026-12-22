@@ -2,7 +2,8 @@ import { toLat, toLon } from '../../../shared/geo.ts';
 import type { Engine } from '../engine/engine.ts';
 import type { Live } from '../live/store.ts';
 import type { JourneyDoc, JourneyLeg, JourneyLine } from '../live/journey.ts';
-import { fTime, h } from './dom.ts';
+import { fTime, h, zone } from './dom.ts';
+import { vanParts, vanTime } from '../../../shared/time.ts';
 
 export interface Point { name: string; lat: number; lon: number }
 
@@ -21,6 +22,14 @@ export class JourneyPanel {
   picking: 'from' | 'to' | null = null;
   /** minutes from now to leave */
   offset = 0;
+  /** when this is set the planner is asked the other question: the latest journey that still
+   *  lands by then. Minutes since Vancouver midnight, or null for "leave at". */
+  arriveBy: number | null = null;
+  /** place lookup, supplied by the app, over the city's own baked places and streets */
+  find: (q: string) => { name: string; kind: string; lat: number; lon: number }[] = () => [];
+  /** called once both ends exist, so the map can frame them */
+  onBoth: (a: Point, b: Point) => void = () => {};
+  private q = { from: '', to: '' };
   doc: JourneyDoc | null = null;
   private busy = false;
   private err = '';
@@ -31,21 +40,35 @@ export class JourneyPanel {
 
   /** Set an end from a world position, naming it from whatever is nearby. */
   setPoint(which: 'from' | 'to', x: number, z: number, name: string) {
-    const p = { name, lat: toLat(z), lon: toLon(x) };
+    this.place(which, { name, lat: toLat(z), lon: toLon(x) });
+  }
+  /** Set an end from anywhere -- a map click, or a place chosen by name. */
+  place(which: 'from' | 'to', p: Point) {
     if (which === 'from') this.from = p; else this.to = p;
-    this.picking = null;
+    this.picking = null; this.q[which] = '';
+    // mark it immediately: the planner takes a moment and may fail, and either way the point
+    // the city understood should be on screen before any of that happens
+    this.line.pins(this.from, this.to);
+    if (this.from && this.to) this.onBoth(this.from, this.to);
     void this.run();
   }
-  swap() { const a = this.from; this.from = this.to; this.to = a; void this.run(); }
-  clear() { this.from = this.to = null; this.doc = null; this.err = ''; this.line.clear(); this.onChange(); }
+  swap() { const a = this.from; this.from = this.to; this.to = a; this.line.pins(this.from, this.to); void this.run(); }
+  clear() { this.from = this.to = null; this.doc = null; this.err = ''; this.q = { from: '', to: '' }; this.line.clear(); this.onChange(); }
+  /** The arrive-by target as an instant: today if it is still ahead, tomorrow if it has gone. */
+  byMs() {
+    const now = Date.now(), v = vanParts(now);
+    let t = vanTime(v.y, v.mo, v.day, Math.floor(this.arriveBy! / 60), this.arriveBy! % 60);
+    if (t < now - 60e3) t += 86400e3;
+    return t;
+  }
 
   async run() {
     this.onChange();
     if (!this.from || !this.to) return;
     this.busy = true; this.err = ''; this.onChange();
     try {
-      const at = Date.now() + this.offset * 60e3;
-      const q = `from=${this.from.lat.toFixed(5)},${this.from.lon.toFixed(5)}&to=${this.to.lat.toFixed(5)},${this.to.lon.toFixed(5)}&at=${at}`;
+      const q = `from=${this.from.lat.toFixed(5)},${this.from.lon.toFixed(5)}&to=${this.to.lat.toFixed(5)},${this.to.lon.toFixed(5)}&`
+        + (this.arriveBy == null ? `at=${Date.now() + this.offset * 60e3}` : `by=${this.byMs()}`);
       const r = await fetch('/api/plan?' + q);
       const d = (await r.json()) as JourneyDoc;
       if (!r.ok || d.error) { this.err = d.error ?? 'The planner could not answer.'; this.doc = null; this.line.clear(); }
@@ -62,27 +85,54 @@ export class JourneyPanel {
   }
 
   render(el: HTMLElement, fly: (lon: number, lat: number) => void, select: (id: string) => void) {
+    // Two ways to name a place, because they suit different things: a point on the water or a
+    // corner with no name wants a map click, and somewhere you already know the name of wants
+    // typing. The search is over the city's own baked places and streets -- no third-party
+    // geocoder, no request leaving the page -- so it finds streets, parks, stations and
+    // landmarks but not house numbers.
     const end = (which: 'from' | 'to', label: string) => {
       const p = which === 'from' ? this.from : this.to;
+      const typed = this.q[which];
+      const hits = typed.length > 1 ? this.find(typed).slice(0, 6) : [];
       return h('div', { class: 'jend' + (this.picking === which ? ' pick' : '') },
         h('span', { class: 'jlab' }, label),
-        h('button', { class: 'jpick', onclick: () => { this.picking = this.picking === which ? null : which; this.onChange(); } },
-          p ? p.name : this.picking === which ? 'Click the map…' : 'Choose a point'),
-        p ? h('button', { class: 'del', 'aria-label': 'Go to ' + p.name, title: 'Go there', onclick: () => fly(p.lon, p.lat) }, '◎') : null);
+        h('div', { class: 'jfield' },
+          p
+            ? h('button', { class: 'jpick', onclick: () => { if (which === 'from') this.from = null; else this.to = null; this.line.pins(this.from, this.to); this.doc = null; this.line.clear(); this.onChange(); } }, p.name)
+            : h('input', { class: 'jsearch', type: 'search', value: typed, placeholder: this.picking === which ? 'or click the map\u2026' : 'Type a place, or click the map',
+                'aria-label': label, autocomplete: 'off', spellcheck: false,
+                oninput: (e: Event) => { this.q[which] = (e.target as HTMLInputElement).value; this.onChange(); } }),
+          hits.length ? h('ul', { class: 'jhits' }, ...hits.map((x) => h('li', {}, h('button', {
+            onclick: () => this.place(which, { name: x.name, lat: x.lat, lon: x.lon }) },
+            h('span', {}, x.name), h('em', {}, x.kind))))) : null),
+        p ? h('button', { class: 'del', 'aria-label': 'Go to ' + p.name, title: 'Go there', onclick: () => fly(p.lon, p.lat) }, '\u25ce')
+          : h('button', { class: 'del' + (this.picking === which ? ' on' : ''), title: 'Pick on the map', 'aria-label': 'Pick ' + label + ' on the map',
+              onclick: () => { this.picking = this.picking === which ? null : which; this.onChange(); } }, '\u2316'));
     };
+    const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     const kids: (Node | null)[] = [
       h('div', { class: 'dh' }, h('h2', {}, 'Journey'), this.from || this.to ? h('button', { onclick: () => this.clear() }, 'Clear') : null),
       end('from', 'From'), end('to', 'To'),
       h('div', { class: 'chips' },
         h('button', { onclick: () => this.swap(), disabled: !this.from && !this.to }, 'Swap'),
-        ...[0, 15, 30, 60].map((m) => h('button', { class: this.offset === m ? 'on' : '', onclick: () => { this.offset = m; void this.run(); } }, m ? `+${m} min` : 'Leave now'))),
-      h('p', { class: 'quiet' }, this.picking ? 'Click anywhere on the city to set that end.' : 'Pick two points. Walking is straight-line distance with a detour allowance, not street routing.'),
+        ...[0, 15, 30, 60].map((m) => h('button', { class: this.arriveBy == null && this.offset === m ? 'on' : '', onclick: () => { this.arriveBy = null; this.offset = m; void this.run(); } }, m ? `+${m} min` : 'Leave now')),
+        h('button', { class: this.arriveBy != null ? 'on' : '', onclick: () => { const v = vanParts(Date.now() + 90 * 60e3); this.arriveBy = this.arriveBy == null ? v.h * 60 + v.mi : null; void this.run(); } }, 'Arrive by')),
+      this.arriveBy != null ? h('div', { class: 'jarrive' },
+        h('span', { class: 'jlab' }, 'By'),
+        h('input', { type: 'time', value: hhmm(this.arriveBy), 'aria-label': 'Arrive by',
+          oninput: (e: Event) => { const [a, b] = (e.target as HTMLInputElement).value.split(':').map(Number); if (Number.isFinite(a)) { this.arriveBy = a * 60 + (b || 0); void this.run(); } } }),
+        h('em', {}, zone(Date.now()))) : null,
+      h('p', { class: 'quiet' }, this.picking ? 'Click anywhere on the city to set that end.'
+        : this.arriveBy != null ? 'The latest journey that still gets you there by then. Walking is straight-line distance with a detour allowance, not street routing.'
+        : 'Type a place or click the map. Walking is straight-line distance with a detour allowance, not street routing.'),
     ];
     if (this.busy) kids.push(h('p', { class: 'quiet' }, 'Planning…'));
     else if (this.err) kids.push(h('p', { class: 'quiet' }, this.err));
     else if (this.doc) {
       const d = this.doc, c = d.chance;
-      kids.push(h('div', { class: 'dh' }, h('h2', {}, `${d.minutes} min`), h('span', { class: 'quiet' }, `${fTime(d.depart)} → ${fTime(d.arrive)}`)),
+      kids.push(h('div', { class: 'dh' }, h('h2', {}, `${d.minutes} min`), h('span', { class: 'quiet' }, `${fTime(d.depart)} \u2192 ${fTime(d.arrive)} ${zone(d.depart)}`)),
+        d.by != null ? h('p', { class: 'quiet' }, `Leave by ${fTime(d.depart)} to be there at ${fTime(d.by)}`
+          + (d.slackS != null ? ` \u2014 ${Math.max(0, Math.round(d.slackS / 60))} min to spare.` : '.')) : null,
         h('p', { class: 'quiet' }, `${d.transfers} change${d.transfers === 1 ? '' : 's'} · ${(d.walkMetres / 1000).toFixed(1)} km walking · planned in ${d.ms} ms`),
         h('ol', { class: 'jlegs' }, ...d.legs.map((l) => this.legRow(l, select))),
         h('div', { class: 'dh' }, h('h2', {}, 'Arriving on time')),
